@@ -1,0 +1,15 @@
+{
+  "name": "neon-pup-dash",
+  "version": "1.0.0",
+  "description": "A 60-second neon arcade run: grab snacks, dodge traffic, deliver in a row.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node serve.ts",
+    "build": "node main.ts",
+    "playtest": "node tools/playtest.ts",
+    "screenshots": "node tools/screenshots.ts"
+  }
+}

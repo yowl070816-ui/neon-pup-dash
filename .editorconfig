@@ -1,0 +1,4 @@
+root = true
+
+[game/**.{js,html,css}]
+indent_style = tab

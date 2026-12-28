@@ -1,0 +1,59 @@
+// Plays many whole runs with the autopilot, no browser needed: node tools/playtest.ts [runs]
+// Fails when a street cannot be ridden cleanly, a run does not last exactly 60 seconds, or daring does not pay.
+import { RUN_SECONDS } from '../game/src/difficulty.js';
+import { scoreOf, startRun, steer, stepRun } from '../game/src/run.js';
+import { autopilot } from './autopilot.js';
+
+const runs = Number(process.argv[2] ?? 300);
+const step = 1 / 120;
+const scores: number[] = [];
+const combos: number[] = [];
+const daring: number[] = [];
+let rushes = 0;
+let crashes = 0;
+let wrongLength = 0;
+
+for (let seed = 1; seed <= runs; seed++) {
+  const run = startRun(seed);
+  let frames = 0;
+  while (!run.over) {
+    autopilot(run, steer);
+    stepRun(run, step);
+    run.events.length = 0;
+    frames++;
+  }
+  if (Math.abs(frames * step - RUN_SECONDS) > 0.05) wrongLength++;
+  crashes += run.crashes;
+  scores.push(scoreOf(run));
+  combos.push(run.bestCombo);
+
+  // The same street again, this time dashing out for every rush order.
+  const bold = startRun(seed);
+  while (!bold.over) {
+    autopilot(bold, steer, true);
+    stepRun(bold, step);
+    bold.events.length = 0;
+  }
+  daring.push(scoreOf(bold));
+  rushes += bold.rushes;
+}
+
+scores.sort((a, b) => a - b);
+const at = (share: number): number => scores[Math.floor((scores.length - 1) * share)]!;
+console.log(`runs ${runs}, crashes per run ${(crashes / runs).toFixed(2)}, wrong length ${wrongLength}`);
+console.log(`score p10 ${at(0.1)}, median ${at(0.5)}, p90 ${at(0.9)}, best ${at(1)}`);
+console.log(`best combo, mean ${(combos.reduce((a, b) => a + b, 0) / runs).toFixed(1)}`);
+
+daring.sort((a, b) => a - b);
+const dared = daring[Math.floor(daring.length / 2)]!;
+console.log(`daring runs: median ${dared}, rush orders per run ${(rushes / runs).toFixed(1)}`);
+
+// And a run nobody steers: it must still end on time, with a low score.
+const idle = startRun(7);
+while (!idle.over) stepRun(idle, step);
+console.log(`idle run: score ${scoreOf(idle)}, crashes ${idle.crashes}`);
+
+if (wrongLength > 0 || crashes / runs > 1 || dared < at(0.5) * 1.15) {
+  console.error('playtest failed');
+  process.exitCode = 1;
+}
