@@ -44,7 +44,9 @@ export function createSound() {
 		out.gain.value = muted ? 0 : 1;
 		music.gain.value = 0.84;
 		const glue = squeeze(-20, 3, 0.006, 0.18);
-		out.connect(glue).connect(squeeze(-3, 20, 0.001, 0.08)).connect(ctx.destination);
+		const headroom = ctx.createGain();
+		headroom.gain.value = 0.85;
+		out.connect(glue).connect(squeeze(-3, 20, 0.001, 0.08)).connect(headroom).connect(ctx.destination);
 
 		pump = ctx.createGain();
 		tint = sieve('lowpass', 16000);
@@ -127,7 +129,7 @@ export function createSound() {
 	}
 
 	function bell(when, note, gain, length = 0.3, pan = 0) {
-		tone(when, pitch(note), length, { type: 'triangle', gain, pan, wet: 0.25 });
+		tone(when, pitch(note), length, { gain, pan, wet: 0.25 });
 		tone(when, pitch(note) * 3, length * 0.35, { type: 'sine', gain: gain * 0.35, pan });
 	}
 
@@ -137,8 +139,10 @@ export function createSound() {
 		source.loop = true;
 		const filter = sieve(type, from, when, to, length);
 		const amp = ctx.createGain();
-		amp.gain.setValueAtTime(swell ? 0.0001 : gain, when);
-		amp.gain.exponentialRampToValueAtTime(swell ? gain : 0.0001, when + length);
+		amp.gain.setValueAtTime(0.0001, when);
+		if (swell) amp.gain.exponentialRampToValueAtTime(gain, when + length - 0.03);
+		else amp.gain.linearRampToValueAtTime(gain, when + 0.0015);
+		amp.gain.exponentialRampToValueAtTime(0.0001, when + length);
 		source.connect(filter).connect(amp);
 		place(amp, bus, pan, 0);
 		source.start(when, Math.random() * 0.5);
@@ -173,11 +177,18 @@ export function createSound() {
 		const low = BASS[step];
 		if (low !== null) tone(when, pitch(root + low - 12), sixteenth * 1.5, { type: 'sawtooth', gain: 0.17, cutoff: 1700 + level * 350, close: 420, bus: pump });
 
+		// Answer the kick on the offbeat and let the hats run ahead of the next beat.
+		if (level === 4 && step % 4 === 2) {
+			const pan = step % 8 === 2 ? -0.55 : 0.55;
+			tone(when, pitch(root + 12), sixteenth * 2, { gain: 0.17, cutoff: 1500, close: 420, bus: pump });
+			hiss(when + sixteenth * 1.5, 0.045, { gain: 0.14, from: 7100, type: 'highpass', pan, bus: pump });
+		}
+
 		const note = TUNE[bar % 8][step];
 		if (note === null) return;
 		tone(when, pitch(note + 24), sixteenth * 2.7, { type: level >= 1 ? 'sawtooth' : 'triangle', gain: level >= 1 ? 0.2 : 0.28, cutoff: 4200 + level * 900, close: 1700, detune: 7, bus: pump, wet: 0.35 });
 		if (level >= 2) tone(when, pitch(note + 12), sixteenth * 2.4, { type: 'square', gain: 0.085, cutoff: 2600, bus: pump });
-		if (level >= 3) tone(when, pitch(note + 36), sixteenth * 1.6, { type: 'triangle', gain: 0.09, bus: pump, pan: 0.3, wet: 0.4 });
+		if (level >= 3) tone(when, pitch(note + 36), sixteenth * 1.6, { gain: 0.09, bus: pump, pan: 0.3, wet: 0.4 });
 	}
 
 	const effects = {
@@ -200,12 +211,32 @@ export function createSound() {
 				hiss(t, 0.35, { gain: 0.16, from: 2500, to: 9000 });
 			} else bell(t, 24 + [0, 3, 7, 10, 12][boxes - 1] + (spare ? 3 : 0), 0.15, 0.2);
 		},
-		deliver: (t, { combo }) => {
-			const lift = [0, 3, 5, 7, 10, 12, 12, 12][Math.min(combo, 8) - 1];
-			[0, 3, 7, 12].forEach((note, i) => bell(t + i * 0.05, 12 + lift + note, 0.26, 0.5, (i - 1.5) * 0.25));
-			tone(t, pitch(lift), 0.4, { type: 'sawtooth', gain: 0.16, cutoff: 2400, close: 400, detune: 8 });
-			hiss(t + 0.1, 0.4, { gain: 0.1, from: 5000, to: 11000 });
+		throw: (t, { side }) => {
+			hiss(t, 0.2, { gain: 0.34, from: 1100, to: 5200, pan: side * 0.3 });
+			tone(t, 380, 0.16, { gain: 0.16, to: 980, pan: side * 0.3 });
 		},
+		/** A chord that climbs with the combo, and a pleased owl. */
+		deliver: (t, { combo, perfect, side }) => {
+			const lift = [0, 3, 5, 7, 10, 12, 12, 12][Math.min(combo, 8) - 1];
+			if (perfect) {
+				// Pop in the centre, then resolve the octave on the owl's side.
+				tone(t, pitch(12 + lift), 0.19, { type: 'sine', gain: 0.32, to: pitch(lift) });
+				bell(t, 24 + lift, 0.21, 0.28, -side * 0.25);
+				bell(t + 0.058, 31 + lift, 0.19, 0.25);
+				bell(t + 0.14, 36 + lift, 0.24, 0.48, side * 0.38);
+				tone(t + 0.14, pitch(24 + lift), 0.42, { gain: 0.14, pan: side * 0.38 });
+			} else {
+				for (const note of [0, 7]) bell(t + (note ? 0.045 : 0), 12 + lift + note, 0.24, 0.45, side * 0.4);
+				tone(t, pitch(lift), 0.3, { type: 'sawtooth', gain: 0.13, cutoff: 2400, close: 400, detune: 8 });
+			}
+			const reply = t + (perfect ? 0.21 : 0.10);
+			for (const [late, long] of [[0, 0.10], [0.14, 0.24]]) tone(reply + late, 470, long, { type: 'sine', gain: 0.19, to: 390, attack: 0.03, pan: side * 0.6, wet: 0.3 });
+		},
+		short: (t, { side }) => {
+			hiss(t, 0.14, { gain: 0.3, from: 1500, to: 400, pan: side * 0.5 });
+			tone(t, 240, 0.2, { type: 'square', gain: 0.1, to: 120, cutoff: 1200, pan: side * 0.5 });
+		},
+		empty: (t) => [0, 0.09].forEach((late) => tone(t + late, 190, 0.07, { type: 'square', gain: 0.1, cutoff: 1100 })),
 		missed: (t) => [0, -2, -5].forEach((note, i) => tone(t + i * 0.09, pitch(12 + note), 0.2, { type: 'square', gain: 0.13, cutoff: 1500 })),
 		close: (t) => {
 			hiss(t, 0.28, { gain: 0.42, from: 5200, to: 700 });
@@ -226,9 +257,13 @@ export function createSound() {
 			[0, 7, 12, 19, 24].forEach((note, i) => tone(t + i * 0.03, pitch(12 + note), 0.9, { type: 'sawtooth', gain: 0.09, cutoff: 6000, close: 700, detune: 10, pan: (i - 2) / 4, wet: 0.4 }));
 		},
 		smash: (t, { chain }) => {
-			hiss(t, 0.32, { gain: 0.8, from: 3800, to: 220, type: 'lowpass' });
-			tone(t, 170, 0.28, { type: 'sine', gain: 0.7, to: 34 });
-			for (const note of [0, 7]) bell(t + 0.02, 24 + [0, 3, 5, 7, 10, 12, 15, 17, 19][Math.min(chain, 9) - 1] + note, 0.2, 0.35);
+			const note = 24 + [0, 3, 5, 7, 10, 12, 15, 17, 19][Math.min(chain, 9) - 1];
+			// Split the crack, impact and fragments in time so a chain leaves room for the tune.
+			hiss(t, 0.115, { gain: 0.58, from: 4300, to: 620 });
+			tone(t + 0.006, 155, 0.30, { type: 'sine', gain: 0.52, to: 39, attack: 0.003 });
+			tone(t + 0.009, 310, 0.16, { gain: 0.22, to: 84, cutoff: 1600 });
+			bell(t + 0.036, note, 0.19, 0.24, -0.42);
+			bell(t + 0.083, note + 7, 0.15, 0.26, 0.42);
 		},
 		calm: (t) => tone(t, 900, 0.5, { type: 'sawtooth', gain: 0.12, to: 120, cutoff: 3000, close: 300 }),
 		rise: (t) => {
@@ -241,8 +276,11 @@ export function createSound() {
 			[0, 7, 12, 15].forEach((note) => tone(t, pitch(12 + note), 0.7, { type: 'sawtooth', gain: 0.07, cutoff: 4200, close: 500, detune: 8, pan: (note - 8) / 14, wet: 0.3 }));
 		},
 		sprint: (t) => {
-			effects.district(t);
-			[0, 3, 7, 12, 15, 19].forEach((note, i) => bell(t + i * 0.06, 24 + note, 0.18, 0.3));
+			// The sprint event precedes the music update, so anticipate its key change.
+			const root = level === 4 ? 0 : 2;
+			tone(t, 150, 0.42, { type: 'sine', gain: 0.48, to: 44 });
+			hiss(t, 0.62, { gain: 0.23, from: 7600, to: 1700, type: 'highpass' });
+			[0, 7, 12, 19, 24].forEach((note, i) => bell(t + i * 0.1, root + 12 + note, 0.2, i === 4 ? 0.6 : 0.32, (i - 2) * 0.23));
 		},
 		tick: (t) => tone(t, 1660, 0.05, { type: 'square', gain: 0.09 }),
 		count: (t) => bell(t, 12, 0.3, 0.3),
@@ -267,7 +305,7 @@ export function createSound() {
 		play(name, detail = {}) {
 			if (ctx && effects[name]) effects[name](ctx.currentTime + 0.005, detail);
 		},
-		/** Every frame. `now` is the layer 0..4; `pace` 0..1 and `lean` drive the wind. */
+		/** `now` is the layer 0..4; `pace` and `lean` drive the wind. */
 		tickMusic(isRunning, now, pace = 0, lean = 0, turbo = false) {
 			if (!ctx || ctx.state !== 'running') return;
 			if (isRunning && !playing) stepIndex = 0;

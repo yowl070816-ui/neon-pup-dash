@@ -1,7 +1,7 @@
 // Plays many whole runs with the autopilot, no browser needed: node tools/playtest.ts [runs]
 // Fails when a street cannot be ridden cleanly, a run does not last exactly 60 seconds, or daring does not pay.
-import { RUN_SECONDS } from '../game/src/difficulty.js';
-import { scoreOf, startRun, steer, stepRun } from '../game/src/run.js';
+import { RUN_SECONDS } from '../game/src/risingDifficulty.js';
+import { scoreOf, startRun, steer, stepRun } from '../game/src/dodgeThrowSmash.js';
 import { autopilot } from './autopilot.js';
 
 const runs = Number(process.argv[2] ?? 300);
@@ -10,6 +10,8 @@ const scores: number[] = [];
 const combos: number[] = [];
 const daring: number[] = [];
 let rushes = 0;
+const fed = { careful: 0, bold: 0, perfect: 0, windows: 0 };
+let boldCrashes = 0;
 let crashes = 0;
 let wrongLength = 0;
 
@@ -26,16 +28,21 @@ for (let seed = 1; seed <= runs; seed++) {
   crashes += run.crashes;
   scores.push(scoreOf(run));
   combos.push(run.bestCombo);
+  fed.careful += run.fed;
 
   // The same street again, this time dashing out for every rush order.
   const bold = startRun(seed);
   while (!bold.over) {
     autopilot(bold, steer, true);
     stepRun(bold, step);
+    for (const event of bold.events) if (event.type === 'throw' || event.type === 'missed') fed.windows++;
     bold.events.length = 0;
   }
   daring.push(scoreOf(bold));
   rushes += bold.rushes;
+  boldCrashes += bold.crashes;
+  fed.bold += bold.fed;
+  fed.perfect += bold.perfects;
 }
 
 scores.sort((a, b) => a - b);
@@ -46,7 +53,8 @@ console.log(`best combo, mean ${(combos.reduce((a, b) => a + b, 0) / runs).toFix
 
 daring.sort((a, b) => a - b);
 const dared = daring[Math.floor(daring.length / 2)]!;
-console.log(`daring runs: median ${dared}, rush orders per run ${(rushes / runs).toFixed(1)}`);
+console.log(`daring runs: median ${dared}, rush orders per run ${(rushes / runs).toFixed(1)}, crashes ${(boldCrashes / runs).toFixed(2)}`);
+console.log(`owls fed per run: careful ${(fed.careful / runs).toFixed(1)}, daring ${(fed.bold / runs).toFixed(1)} of ${(fed.windows / runs).toFixed(1)}, perfect throws ${(fed.perfect / runs).toFixed(1)}`);
 
 // And a run nobody steers: it must still end on time, with a low score.
 const idle = startRun(7);

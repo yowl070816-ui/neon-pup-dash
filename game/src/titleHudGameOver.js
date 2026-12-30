@@ -1,15 +1,18 @@
 // The three screens: title, HUD and game over.
-import { MAX_BOXES, MAX_COMBO, TURBO_CHARGE, TURBO_SECONDS, multiplier, scoreOf } from './run.js';
-import { DISTRICTS, DISTRICT_SECONDS, RUN_SECONDS, SPRINT_SECONDS } from './difficulty.js';
+import { AIM, MAX_BOXES, MAX_COMBO, TURBO_CHARGE, TURBO_SECONDS, multiplier, nextOwl, nextToSmash, scoreOf } from './dodgeThrowSmash.js';
+import { DISTRICTS, DISTRICT_SECONDS, RUN_SECONDS, SPRINT_SECONDS } from './risingDifficulty.js';
 import { drawDigits, drawSign, drawText, textWidth } from './neonText.js';
 
 const TAU = Math.PI * 2;
 const PINK = '#ff4fd8';
 const CYAN = '#37e6ff';
 const SNACK = '#ffd84a';
-const DOORSTEP = '#5dffb0';
+const OWL = '#5dffb0';
 const RUSH = '#6ab8ff';
+const RED = '#ff5a6e';
 const PLATE = 'rgba(10,4,32,0.88)';
+/** Seconds until the last score has been counted out. Only then can he ride again. */
+export const SCORE_SETTLED = 0.7;
 
 export function drawLoadingScreen(ctx, view, share, time) {
 	const { w, h, wide } = view;
@@ -20,7 +23,7 @@ export function drawLoadingScreen(ctx, view, share, time) {
 	drawSign(ctx, 'DASH', w / 2, h * 0.34 + size * 1.6, size * 1.6, { color: PINK, align: 'center' });
 	const bar = Math.min(420, w * 0.7) / 24;
 	for (let i = 0; i < 24; i++) slant(ctx, w / 2 + (i - 12) * bar, h * 0.72, bar * 0.72, 14, i < share * 24 ? SNACK : 'rgba(255,255,255,0.14)');
-	drawText(ctx, 'HEATING THE NOODLES', w / 2, h * 0.72 + 30, wide ? 17 : 14, { color: '#ffffff', align: 'center', glow: 0.1 + 0.1 * Math.sin(time * 5) });
+	drawText(ctx, 'HEATING THE NOODLES', w / 2, h * 0.72 + 30, wide ? 17 : 14, { align: 'center', glow: 0.1 + 0.1 * Math.sin(time * 5) });
 }
 
 export function drawTitleScreen(ctx, view, time, best) {
@@ -29,18 +32,33 @@ export function drawTitleScreen(ctx, view, time, best) {
 		const u = Math.min(1, w / 1280);
 		ctx.fillStyle = blend(ctx, 0, w * 0.62, 0, [[0, 'rgba(12,3,38,0.72)'], [0.62, 'rgba(12,3,38,0.45)'], [1, 'rgba(12,3,38,0)']]);
 		ctx.fillRect(0, 0, w * 0.62, h);
-		within(ctx, w * 0.05, h * 0.115, u * 0.9, () => titleLogo(ctx, time, 'left'));
-		within(ctx, w * 0.05, h * 0.635, u, () => {
-			startButton(ctx, 0, 0, 560, 'PRESS ↑ TO START', time);
-			keyLegend(ctx, 0, 122);
+		within(ctx, w * 0.045, h * 0.055, u * 0.94, () => titleLogo(ctx, time, 'left'));
+		within(ctx, w * 0.05, h * 0.565, u, () => rules(ctx, 6, 38));
+		within(ctx, w * 0.05, h * 0.72, u, () => {
+			startButton(ctx, 0, 0, 520, 'PRESS ↑ TO START', time);
+			keyLegend(ctx, 0, 106);
+			drawText(ctx, 'AT THE EDGE, PRESS AGAIN: THROW!', 4, 172, 20, { color: OWL, edge: 'rgba(10,4,32,0.8)' });
 		});
-		if (best > 0) drawText(ctx, `BEST ${grouped(best)}`, w * 0.05 + 4, h - 44, 20, { color: SNACK });
-	} else {
-		within(ctx, w / 2, h * 0.07, 0.66, () => titleLogo(ctx, time, 'center'));
+		if (best > 0) drawText(ctx, `BEST ${grouped(best)}`, w - 28, h - 76, 20, { color: SNACK, align: 'right', edge: 'rgba(10,4,32,0.8)' });
+	} else upright(ctx, view, (w, h, small) => {
+		within(ctx, w / 2, h * 0.05, 0.66 * Math.min(1, h / 1125), () => titleLogo(ctx, time, 'center'));
+		rules(ctx, w / 2 - 210, 21, h * 0.745);
 		startButton(ctx, w / 2 - 210, h * 0.82, 420, 'TAP TO START', time);
-		drawText(ctx, 'TAP SIDES: LANES   SWIPE: ↑ JUMP ↓ SLIDE', w / 2, h * 0.93, 13, { align: 'center', edge: 'rgba(10,4,32,0.8)' });
-		if (best > 0) drawText(ctx, `BEST ${grouped(best)}`, w / 2, h * 0.96, 15, { color: SNACK, align: 'center' });
-	}
+		drawText(ctx, 'TAP SIDES: LANES   SWIPE: ↑ JUMP ↓ SLIDE', w / 2, h * 0.922, small, { align: 'center', edge: 'rgba(10,4,32,0.8)' });
+		drawText(ctx, 'AT THE EDGE, TAP AGAIN: THROW!', w / 2, h * 0.946, small, { color: OWL, align: 'center', edge: 'rgba(10,4,32,0.8)' });
+		if (best > 0) drawText(ctx, `BEST ${grouped(best)}`, w / 2, h * 0.972, 15, { color: SNACK, align: 'center' });
+	});
+}
+
+/** A short upright screen gets the same page, only smaller: words must not cover the faces. small: a size that stays readable then. */
+function upright(ctx, { w, h }, paint) {
+	const k = Math.min(1, h / 1000);
+	within(ctx, 0, 0, k, () => paint(w / k, h / k, Math.min(17, 13 / k)));
+}
+
+/** The whole game in six words. */
+function rules(ctx, x, size, y = 0) {
+	[['OUTRUN THE TRUCKS.', '#ffffff'], ['FEED THE OWLS.', OWL]].forEach(([text, color], i) => drawText(ctx, text, x, y + i * size * 1.3, size, { color, edge: '#0a0420' }));
 }
 
 function within(ctx, x, y, size, paint) {
@@ -89,9 +107,9 @@ export function drawGameplayHud(ctx, view, run, feel) {
 	drawDigits(ctx, String(Math.ceil(left)).padStart(2, '0'), w / 2, top + 18 * k - 36 * k * (beat - 1), 70 * k * beat, { color, align: 'center', glow: 0.22 });
 	districtBar(ctx, w / 2 - clockW / 2 + 18 * k, top + 104 * k, clockW - 36 * k, 11 * k, run.time);
 	const label = urgent ? 'FINAL SPRINT x2' : `LEVEL ${run.level.index + 1}`;
-	drawText(ctx, label, w / 2, top + 124 * k, 17 * k, { color: urgent ? SNACK : QUIET, align: 'center' });
+	drawText(ctx, label, w / 2, top + 124 * k, Math.min(17 * k, (clockW - 56 * k) / textWidth(label, 1)), { color: urgent ? SNACK : QUIET, align: 'center' });
 
-	const hot = run.combo >= MAX_COMBO ? SNACK : DOORSTEP;
+	const hot = run.combo >= MAX_COMBO ? SNACK : OWL;
 	const cx = w - m - sideW;
 	plate(ctx, cx, top, sideW, 112 * k);
 	drawText(ctx, 'COMBO', cx + 20 * k, top + 16 * k, 19 * k, { color: QUIET });
@@ -133,9 +151,29 @@ function carriedBoxes(ctx, w, h, wide, run) {
 		ctx.restore();
 	}
 	let lesson = null;
-	if (run.drops === 0 && run.time < 9) lesson = run.boxes ? ['NOW RIDE THROUGH THE GREEN DOOR', DOORSTEP] : ['GRAB THE GOLD BOXES', SNACK];
-	else if (run.rushes < TURBO_CHARGE && run.time < 30) lesson = [`GRAB ${TURBO_CHARGE - run.charge} BLUE FOR TURBO`, RUSH];
-	if (lesson) drawText(ctx, lesson[0], w / 2 + (wide ? 20 : 0), h - (wide ? 65 : 126), wide ? 20 : 15, { color: lesson[1], align: 'center', edge: '#0a0420' });
+	if (run.turbo > 0) lesson = howToSmash(run);
+	else if (run.fed < 3) lesson = howToThrow(run, wide);
+	else if (run.rushes < TURBO_CHARGE && run.time < 34) lesson = [`GRAB ${TURBO_CHARGE - run.charge} BLUE FOR TURBO`, RUSH];
+	if (lesson) drawText(ctx, lesson[0], w / 2 + (wide ? 20 : 0), h - (wide ? 66 : 126), wide ? 24 : 16, { color: lesson[1], align: 'center', edge: '#0a0420' });
+}
+
+/** One step at a time, the next one only when it is due. */
+function howToThrow(run, wide) {
+	if (run.boxes === 0) return ['GRAB THE GOLD BOXES', SNACK];
+	const owl = nextOwl(run);
+	if (!owl || owl.seconds > 2.4) return ['FEED THE HUNGRY OWLS', OWL];
+	const [key, name] = owl.side < 0 ? ['←', 'LEFT'] : ['→', 'RIGHT'];
+	if (run.lane !== owl.side) return [`OWL ON THE ${name}: GO ${key}`, OWL];
+	// Sooner than this a snack falls short.
+	if (owl.seconds > AIM + 0.2) return [`${wide ? key : `TAP ${name}`} WHEN THE RING CLOSES`, OWL];
+	return [`NOW! ${wide ? key : `TAP ${name}`}`, '#ffffff'];
+}
+
+/** A turbo catches and feeds by itself, but he must be steered into the hazards. */
+function howToSmash(run) {
+	const next = nextToSmash(run);
+	if (!next || next.wide || next.lane === run.lane) return ['TURBO: SMASH RED!'];
+	return [`SMASH IT: GO ${next.lane < run.lane ? '←' : '→'}`];
 }
 
 function districtBar(ctx, x, y, w, h, time) {
@@ -160,21 +198,22 @@ export function drawBanner(ctx, view, banner) {
 	ctx.fillStyle = blend(ctx, -size * 9, size * 9, 0, [[0, 0], [0.3, 0.4], [0.7, 0.4], [1, 0]].map(([at, dark]) => [at, `rgba(10,3,32,${dark})`]));
 	ctx.fillRect(-size * 9, -size * 0.45, size * 18, size * (banner.small ? 2.55 : 1.9));
 	drawSign(ctx, banner.text, 0, 0, size, { color: banner.color, align: 'center', lean: 0.16 });
-	if (banner.small) drawText(ctx, banner.small, 0, size + 30, size * 0.34, { color: '#ffffff', align: 'center' });
+	if (banner.small) drawText(ctx, banner.small, 0, size + 30, size * 0.34, { align: 'center' });
 	ctx.restore();
 }
 
 const RANKS = [
-	{ letter: 'S', from: 120000, title: 'LEGEND OF THE NIGHT SHIFT', color: SNACK },
-	{ letter: 'A', from: 70000, title: 'TOP DOG COURIER', color: PINK },
-	{ letter: 'B', from: 30000, title: 'GOOD PUP', color: CYAN },
-	{ letter: 'C', from: 0, title: 'SNACKS WENT COLD', color: '#b99cff' },
+	{ letter: 'SS', from: 260000, title: 'LEGEND!', color: '#7df9ff' },
+	{ letter: 'S', from: 140000, title: 'TOP DOG!', color: SNACK },
+	{ letter: 'A', from: 80000, title: 'HOT DOG!', color: PINK },
+	{ letter: 'B', from: 35000, title: 'GOOD PUP!', color: CYAN },
+	{ letter: 'C', from: 0, title: 'OH PUPS!', color: '#b99cff' },
 ];
 
 export function rankOf(score) {
 	const at = RANKS.findIndex(({ from }) => score >= from);
 	const above = RANKS[at - 1];
-	return { ...RANKS[at], next: above ? `${grouped(above.from - score)} MORE FOR RANK ${above.letter}` : null };
+	return { ...RANKS[at], above };
 }
 
 export function drawGameOverScreen(ctx, view, run, result, age, time) {
@@ -183,13 +222,12 @@ export function drawGameOverScreen(ctx, view, run, result, age, time) {
 	ctx.fillStyle = blend(ctx, 0, wide ? w * 0.72 : 0, wide ? 0 : h * 0.7, [[0, `rgba(8,3,26,${dark})`], [0.7, `rgba(8,3,26,${dark * 0.8})`], [1, 'rgba(8,3,26,0)']]);
 	ctx.fillRect(0, 0, w, h);
 	const enter = 1 - (1 - Math.min(1, age * 2.4)) ** 3;
-	const counted = Math.floor(result.score * Math.min(1, age / 1.1) ** 0.6);
+	const counted = Math.floor(result.score * Math.min(1, age / SCORE_SETTLED) ** 0.6);
 	const rank = rankOf(result.score);
 	const stats = [
-		['SNACKS DELIVERED', String(run.delivered), DOORSTEP],
-		['HAZARDS SMASHED', String(run.smashes), RUSH],
+		['OWLS FED', String(run.fed), OWL],
+		['PERFECT THROWS', String(run.perfects), SNACK],
 		['BEST COMBO', `x${1 + Math.min(run.bestCombo, MAX_COMBO)}`, PINK],
-		['CRASHES', String(run.crashes), run.crashes ? '#ff6b81' : '#ffffff'],
 	];
 
 	if (wide) {
@@ -197,27 +235,29 @@ export function drawGameOverScreen(ctx, view, run, result, age, time) {
 		ctx.save();
 		ctx.translate(w * 0.05 - (1 - enter) * 500, h * 0.075);
 		ctx.scale(u, u);
-		drawSign(ctx, 'GAME OVER', 14, 14, 70, { color: PINK, lean: 0.12, time });
-		plate(ctx, 0, 122, 690, 338, CYAN);
+		drawText(ctx, 'GAME OVER', 4, -30, 30, { gap: 3 });
+		drawSign(ctx, rank.title, 14, 22, 82, { color: PINK, lean: 0.12, time });
+		plate(ctx, 0, 122, 690, 312, CYAN);
 		drawText(ctx, 'FINAL SCORE', 30, 146, 22, { color: CYAN });
 		if (result.isBest && age > 1.1) ribbon(ctx, 272, 138, 'NEW BEST!', time);
 		else drawText(ctx, `BEST ${grouped(result.best)}`, 660, 146, 22, { color: SNACK, align: 'right' });
 		drawText(ctx, grouped(counted), 38, 198, 84, { face: 'blade' });
 		stats.forEach(([name, value, color], i) => {
-			const y = 315 + i * 36;
-			drawText(ctx, name, 32, y + 4, 21, { color: '#d9cffc' });
-			drawText(ctx, value, 450, y, 26, { color, align: 'right' });
+			const y = 310 + i * 40;
+			drawText(ctx, name, 32, y + 3, 24, { color: '#d9cffc' });
+			drawText(ctx, value, 460, y, 29, { color, align: 'right' });
 		});
-		rankStamp(ctx, 572, 372, 72, rank, age);
-		drawText(ctx, rank.next && age > 2.4 ? rank.next : rank.title, 4, 492, 25, { color: rank.color });
-		startButton(ctx, 0, 552, 690, 'PRESS ↑ TO RIDE AGAIN', time);
+		rankStamp(ctx, 580, 360, 68, rank, age);
+		nextRank(ctx, 0, 456, 690, 26, result, rank, age);
+		startButton(ctx, 0, 562, 690, 'PRESS ↑ TO RIDE AGAIN', time);
 		ctx.restore();
-	} else {
+	} else upright(ctx, view, (w, h) => {
 		ctx.save();
 		ctx.translate(w / 2, h * 0.06);
 		ctx.scale(enter, enter);
-		drawSign(ctx, 'GAME OVER', 0, 0, 44, { color: PINK, align: 'center', lean: 0.12, time });
-		plate(ctx, -230, 74, 460, 290, CYAN);
+		drawText(ctx, 'GAME OVER', 0, -26, 20, { align: 'center' });
+		drawSign(ctx, rank.title, 0, 6, 48, { color: PINK, align: 'center', lean: 0.12, time });
+		plate(ctx, -230, 74, 460, 254, CYAN);
 		drawText(ctx, 'FINAL SCORE', -206, 96, 16, { color: CYAN });
 		drawText(ctx, result.isBest ? 'NEW BEST!' : `BEST ${grouped(result.best)}`, 206, 96, 16, { color: SNACK, align: 'right' });
 		drawText(ctx, grouped(counted), -200, 134, 54, { face: 'blade' });
@@ -225,11 +265,28 @@ export function drawGameOverScreen(ctx, view, run, result, age, time) {
 			drawText(ctx, name, -206, 216 + i * 35, 15, { color: '#d9cffc' });
 			drawText(ctx, value, 86, 212 + i * 35, 22, { color, align: 'right' });
 		});
-		rankStamp(ctx, 158, 276, 48, rank, age);
-		if (age > 1.1) drawText(ctx, rank.next ?? rank.title, 0, 386, 17, { color: rank.color, align: 'center', glow: 0.2 });
+		rankStamp(ctx, 158, 262, 48, rank, age);
+		nextRank(ctx, -230, 348, 460, 19, result, rank, age);
 		ctx.restore();
 		startButton(ctx, w / 2 - 220, h * 0.86, 440, 'TAP TO RIDE AGAIN', time);
-	}
+	});
+}
+
+/** What one more run is for: the rank above this one, and how much of the way there is done. */
+function nextRank(ctx, x, y, width, size, { score }, { above, from, color }, age) {
+	if (age < SCORE_SETTLED) return; // or the two numbers would not add up
+	const filled = 1 - (1 - Math.min(1, (age - SCORE_SETTLED) * 1.6)) ** 3;
+	const goal = above ?? { from: score, title: 'YOUR OWN BEST!', color };
+	const share = above ? (score - from) / (above.from - from) : 1;
+	const label = above ? 'NEXT:' : 'NOW BEAT';
+	ctx.fillStyle = PLATE;
+	ctx.fillRect(x, y - size * 0.5, width, size * 3.5);
+	drawText(ctx, label, x + size * 0.6, y, size, { color: '#ffffff' });
+	drawText(ctx, goal.title.replace('!', ''), x + size * 1.4 + textWidth(label, size), y, size, { color: goal.color });
+	if (above) drawText(ctx, `${grouped(goal.from - score)} TO GO`, x + width - size * 0.6, y, size, { color: '#ffffff', align: 'right' });
+	slant(ctx, x + 4, y + size * 1.55, width - 8, size * 1.1, 'rgba(255,255,255,0.2)');
+	const done = (width - 8) * share * filled;
+	if (done > size * 0.3) slant(ctx, x + 4, y + size * 1.55, done, size * 1.1, goal.color);
 }
 
 export function drawSoundHint(ctx, view, muted, toast) {
@@ -262,7 +319,7 @@ function rankStamp(ctx, x, y, r, rank, age) {
 	ctx.closePath();
 	ctx.fill();
 	ctx.stroke();
-	drawText(ctx, 'RANK', 0, -r * 0.7, r * 0.2, { color: '#ffffff', align: 'center' });
+	drawText(ctx, 'RANK', 0, -r * 0.7, r * 0.2, { align: 'center' });
 	drawText(ctx, rank.letter, 0, -r * 0.36, r * 0.9, { face: 'blade', color: rank.color, align: 'center' });
 	ctx.restore();
 }
@@ -291,7 +348,7 @@ function startButton(ctx, x, y, width, text, time) {
 	ctx.stroke();
 	const size = Math.min(29, (width - 84) / (textWidth(text, 1) || 1));
 	for (const at of [x + 16, x + width - 26]) slant(ctx, at, y + 24, 10, 26, '#ffffff');
-	drawText(ctx, text, x + width / 2, y + 37 - size / 2, size, { color: '#ffffff', align: 'center' });
+	drawText(ctx, text, x + width / 2, y + 37 - size / 2, size, { align: 'center' });
 	ctx.restore();
 }
 
@@ -305,10 +362,10 @@ function keyLegend(ctx, x, y) {
 			cutPath(ctx, at, y, 48, 48, 11);
 			ctx.fill();
 			ctx.stroke();
-			drawText(ctx, key, at + 24, y + 13, 22, { color: '#ffffff', align: 'center' });
+			drawText(ctx, key, at + 24, y + 13, 22, { align: 'center' });
 			at += 55;
 		}
-		at += 6 + drawText(ctx, what, at + 6, y + 14, 20, { color: '#ffffff' }) + 26;
+		at += 6 + drawText(ctx, what, at + 6, y + 14, 20) + 26;
 	}
 }
 

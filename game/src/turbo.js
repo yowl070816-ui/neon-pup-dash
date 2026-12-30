@@ -38,5 +38,7 @@ export function smashHazard(sparks, run, { chain }) {
 	burst(sparks, at, 34, [1, 0.32, 0.12], 9, { ahead: 14 });
 	burst(sparks, at, 20, WHITE, 7, { ahead: 16 });
 	ring(sparks, at, [1, 0.5, 0.2], 0.4, 13);
-	say(sparks, [run.x, 0, run.y + 2.5], `SMASH${chain > 1 ? ` x${chain}` : '!'}`, '#ffffff', 40 + Math.min(chain, 6) * 2);
+	// A longer chain earns a bigger headline, with a warm accent at the sixth smash.
+	const size = 44 + Math.min(chain, 6) * 1.5;
+	say(sparks, [run.x, 0, run.y + 2.5], chain > 1 ? `SMASH x${chain}` : 'SMASH!', chain >= 6 ? '#fff0a0' : '#ffffff', size);
 }

@@ -36,28 +36,27 @@ BONES = [
     ('earL2', 'earL1', (-0.265, -0.02, 1.79), (-0.30, 0.0, 1.95)),
     ('earR1', 'head', (0.215, -0.02, 1.63), (0.265, -0.02, 1.79)),
     ('earR2', 'earR1', (0.265, -0.02, 1.79), (0.30, 0.0, 1.95)),
-    ('scarf1', 'chest', (-0.06, -0.17, 1.04), (-0.07, -0.36, 1.03)),
-    ('scarf2', 'scarf1', (-0.07, -0.36, 1.03), (-0.08, -0.56, 1.01)),
-    ('scarf3', 'scarf2', (-0.08, -0.56, 1.01), (-0.09, -0.80, 0.98)),
     ('tail1', 'hips', (0, -0.18, 0.60), (0, -0.36, 0.64)),
     ('tail2', 'tail1', (0, -0.36, 0.64), (0, -0.45, 0.80)),
     ('tail3', 'tail2', (0, -0.45, 0.80), (0, -0.36, 0.95)),
-    ('tail4', 'tail3', (0, -0.36, 0.95), (0.02, -0.21, 0.86)),
+    ('tail4', 'tail3', (0, -0.36, 0.95), (0.03, -0.22, 0.81)),
 ]
 for side, s in (('L', -1), ('R', 1)):
     BONES += [
-        (f'arm{side}1', 'chest', (s * 0.215, 0, 0.94), (s * 0.40, 0, 0.75)),
-        (f'arm{side}2', f'arm{side}1', (s * 0.40, 0, 0.75), (s * 0.56, 0, 0.57)),
-        (f'hand{side}', f'arm{side}2', (s * 0.56, 0, 0.57), (s * 0.66, 0, 0.46)),
-        (f'index{side}', f'hand{side}', (s * 0.6084, 0.038, 0.5167), (s * 0.642, 0.056, 0.480)),
-        (f'middle{side}', f'hand{side}', (s * 0.6084, 0, 0.5167), (s * 0.653, 0, 0.468)),
-        (f'ring{side}', f'hand{side}', (s * 0.6084, -0.038, 0.5167), (s * 0.642, -0.056, 0.480)),
-        (f'thumb{side}', f'hand{side}', (s * 0.5842, 0.050, 0.5434), (s * 0.614, 0.106, 0.511)),
+        (f'clav{side}', 'chest', (s * 0.05, 0, 0.955), (s * 0.232, 0, 0.95)),  # a raised arm takes its shoulder along
+        (f'arm{side}1', f'clav{side}', (s * 0.232, 0, 0.95), (s * 0.363, 0, 0.788)),  # short: his fingers end halfway down the thigh, as anyone's do
+        (f'arm{side}2', f'arm{side}1', (s * 0.363, 0, 0.788), (s * 0.491, 0, 0.644)),
+        (f'hand{side}', f'arm{side}2', (s * 0.491, 0, 0.644), (s * 0.591, 0, 0.534)),
+        (f'index{side}', f'hand{side}', (s * 0.5394, 0.038, 0.5907), (s * 0.573, 0.056, 0.554)),
+        (f'middle{side}', f'hand{side}', (s * 0.5394, 0, 0.5907), (s * 0.584, 0, 0.542)),
+        (f'ring{side}', f'hand{side}', (s * 0.5394, -0.038, 0.5907), (s * 0.573, -0.056, 0.554)),
+        (f'thumb{side}', f'hand{side}', (s * 0.5152, 0.050, 0.6174), (s * 0.545, 0.106, 0.585)),
         (f'leg{side}1', 'hips', (s * 0.125, 0, 0.56), (s * 0.15, 0.03, 0.34)),
         (f'leg{side}2', f'leg{side}1', (s * 0.15, 0.03, 0.34), (s * 0.165, -0.01, 0.12)),
         (f'foot{side}', f'leg{side}2', (s * 0.165, -0.01, 0.12), (s * 0.165, 0.16, 0.04)),
     ]
-BONES.append(('tray', 'root', (0.66, 0, 0.60), (0.66, 0.3, 0.60)))
+BONES.append(('pack', 'chest', (0, -0.22, 0.88), (0, -0.52, 0.88)))
+BONES.append(('shock', 'head', (0, 0.20, 1.42), (0, 0.20, 1.52)))  # both his eyes when he is scared; the 44th bone, and the shaders have room for no more
 BONE = {name: i for i, (name, *_rest) in enumerate(BONES)}
 AT = {name: (vec(*head), vec(*tail)) for name, _p, head, tail in BONES}
 
@@ -162,6 +161,24 @@ def happy_eye(s):
     return lambda p: ellipsoid(p, vec(s * 0.158, 0.266, 1.418), (0.087, 0.070, 0.104))
 
 
+def shocked_eye(s):
+    """As wide open as they go: round, white and bulging out of his face."""
+    return lambda p: ellipsoid(p, vec(s * 0.150, 0.280, 1.430), (0.118, 0.096, 0.136))
+
+
+def paint_shock(s):
+    def paint(p, n):
+        x, z = (p[:, 0] - s * 0.150) / 0.118, (p[:, 2] - 1.430) / 0.136
+        color = blend(rgb('#ffffff'), rgb('#cfd3f5'), smoothstep(0.2, -1.0, z))
+        color = blend(color, rgb('#2a1024'), smoothstep(0.93, 0.99, np.hypot(x, z)))
+        at = np.hypot((x - 0.16) * 0.88, z + 0.02)  # small, and turned to what is after him
+        color = blend(blend(color, rgb('#6b2f1c'), smoothstep(0.31, 0.28, at)), rgb('#0b0510'), smoothstep(0.25, 0.22, at))
+        shine = smoothstep(0.10, 0.07, np.hypot(x - 0.07, z - 0.12))
+        glow = np.maximum(0.16 * smoothstep(0.90, 0.80, np.hypot(x, z)) * (at > 0.31), shine * 0.8)
+        return blend(color, vec(1, 1, 1), shine), np.full(len(p), 0.08), np.zeros(len(p)), glow, None
+    return paint
+
+
 def paint_lid(s):
     def paint(p, n):
         x, z = (p[:, 0] - s * 0.158) / 0.068, (p[:, 2] - 1.394) / 0.052
@@ -203,7 +220,7 @@ def goggle_glass(p):
 
 
 def torso_radius(z):
-    return profile(z, [0.50, 0.56, 0.68, 0.80, 0.92, 1.00, 1.06], [0.212, 0.256, 0.276, 0.270, 0.246, 0.190, 0.13])
+    return profile(z, [0.50, 0.56, 0.68, 0.80, 0.92, 1.00, 1.06], [0.212, 0.254, 0.268, 0.258, 0.240, 0.190, 0.13])
 
 
 def quilt(z, first=0.60, gap=0.096):
@@ -234,6 +251,9 @@ def jacket(p):
     hem = torus(p * vec(1, 1 / 0.86, 1), vec(0, 0, 0.525), (0, 0, 1), 0.235, 0.028)
     collar = torus(p * vec(1, 1 / 0.9, 1), vec(0, 0, 1.02), (0, 0, 1), 0.155, 0.04)
     d = smooth_union(d, hem, 0.012)
+    # Shoulders: wide enough for arms to hang from.
+    mirrored = np.stack([np.abs(p[:, 0]), p[:, 1], z], axis=1)
+    d = smooth_union(d, capsule(mirrored, vec(0.06, 0, 0.945), vec(0.190, 0, 0.938), 0.092, 0.086), 0.06)
     return smooth_union(d, collar, 0.02)
 
 
@@ -250,6 +270,15 @@ def chambers(p, side):
     return t, t / 0.46 + 0.16 * t * t + 1.6 * p[:, 1]
 
 
+def elbow_patch(p, side):
+    """The dark patch on the point of the elbow, which shows from afar how the arm is bent."""
+    b, c = AT[f'arm{side}2']
+    axis = c - AT[f'arm{side}1'][0]
+    axis = axis / np.linalg.norm(axis)
+    far = np.hypot(((p - b) @ axis) / 0.052, ((p - b) @ np.cross(axis, vec(0, 1, 0))) / 0.044)
+    return smoothstep(1.06, 0.98, far) * (p[:, 1] < b[1])
+
+
 def sleeve(side):
     a, b = AT[f'arm{side}1']
     _b, c = AT[f'arm{side}2']
@@ -257,7 +286,8 @@ def sleeve(side):
     def field(p):
         t, count = chambers(p, side)
         swell = quilt(count, 0.0, 1.0) * 0.85 * (0.7 + 0.5 * noise(p, 9, 32)) * smoothstep(1.95, 1.75, t) - 0.005 * smoothstep(1.8, 1.5, t)
-        d = chain(p, [a - (b - a) * 0.10, b, c], [0.118, 0.095, 0.078], 0.05) - swell
+        d = chain(p, [a - (b - a) * 0.06, b, c], [0.104, 0.079, 0.070], 0.03) - swell * (1 - 0.8 * elbow_patch(p, side))
+        d = smooth_union(d, ellipsoid(p, b + vec(0, -0.040, 0), (0.046, 0.050, 0.046)), 0.02)  # the point of the elbow
         cuff_at = c - (c - b) * 0.06
         axis = (c - b) / np.linalg.norm(c - b)
         d = np.maximum(d, (p - c) @ axis)
@@ -285,9 +315,10 @@ def paw(side):
 
 
 def palm_side(side):
+    """Arms down and thumbs ahead, his palms face each other, as anyone's do."""
     a, b = AT[f'hand{side}']
     axis = (b - a) / np.linalg.norm(b - a)
-    return np.cross(axis, vec(0, 1, 0)) * (1 if side == 'R' else -1)
+    return np.cross(axis, vec(0, 1, 0)) * (-1 if side == 'R' else 1)
 
 
 def paw_weights(side):
@@ -425,26 +456,36 @@ def scarf(p):
     return smooth_union(smooth_union(ring, front, 0.016), knot, 0.012)
 
 
-def scarf_tails(p):
-    d = None
-    for x0, end, drop in ((-0.085, -0.80, 0.0), (-0.035, -0.66, 0.045)):
-        t = np.clip((-0.17 - p[:, 1]) / (-0.17 - end), 0, 1)
-        wide = 0.030 + 0.040 * t
-        center_x = x0 - 0.02 * t + 0.03 * (0.5 - t) * (1 if drop else -1)
-        z = 1.04 - 0.05 * t - drop * (0.4 + t) + 0.012 * np.sin(t * 7) + 0.006 * np.cos((p[:, 0] - center_x) * 90) * t
-        fringe = 0.036 * np.abs(((p[:, 0] - center_x) / 0.0280) % 1 - 0.5) * 2 * smoothstep(0.80, 0.95, t)
-        q = np.stack([np.abs(p[:, 0] - center_x) - wide, np.abs(p[:, 2] - z) - 0.004, np.abs(p[:, 1] - (end - 0.17) / 2) - (-0.17 - end) / 2 + fringe], axis=1)
-        piece = np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(axis=1), 0) - 0.008
-        d = piece if d is None else np.minimum(d, piece)
-    return d * 0.9
+# The bag for the snacks: a stiff open box on his back, between two straps.
+PACK, PACK_HALF, PACK_WALL = vec(0, -0.425, 0.865), vec(0.252, 0.155, 0.195), 0.024
+FLOOR = 0.715
+SNACK = 0.36  # how large a snack is in there: two side by side, two on them, one on top
+SLOTS = [(x, PACK[1], FLOOR + 0.205 * layer) for layer, x in ((0, -0.110), (0, 0.110), (1, -0.106), (1, 0.106), (2, 0.0))]
 
 
-def tray(p):
-    c = AT['tray'][0]
-    d = disc(p, c + vec(0, 0, 0.012), (0, 0, 1), 0.33, 0.010, 0.008)
-    d = smooth_union(d, torus(p, c + vec(0, 0, 0.030), (0, 0, 1), 0.325, 0.014), 0.012)
-    return smooth_union(d, disc(p, c - vec(0, 0, 0.012), (0, 0, 1), 0.10, 0.012, 0.006), 0.02)
+def bag(p):
+    room = PACK_HALF - vec(PACK_WALL, PACK_WALL, 0) + vec(0, 0, 0.30)
+    d = box(p, PACK, PACK_HALF, 0.045)
+    d = smooth_cut(d, box(p, vec(0, PACK[1], FLOOR + room[2]), room, 0.030), 0.010)
+    pocket = box(p, PACK + vec(0, -PACK_HALF[1], -0.108), (0.165, 0.018, 0.055), 0.016)
+    padding = box(p, vec(0, -0.262, 0.86), (0.170, 0.030, 0.150), 0.028)
+    return smooth_union(smooth_union(d, padding, 0.012), pocket, 0.008)
 
+
+def bag_rim(p):
+    q = np.abs(p - PACK)[:, :2] - (PACK_HALF[:2] - 0.050)
+    round_it = np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(axis=1), 0) - 0.040
+    return np.hypot(round_it, p[:, 2] - PACK[2] - PACK_HALF[2]) - 0.0145
+
+
+def straps(p):
+    """Down over the chest from under the scarf, then back round his ribs to the bag."""
+    ribs = jacket(p)
+    around = np.minimum(ribs, np.minimum(sleeve('L')(p), sleeve('R')(p)))
+    x, z = np.abs(p[:, 0]), p[:, 2]
+    front = np.maximum(np.abs(x - 0.128 - 0.10 * np.maximum(0, 0.85 - z)) - 0.026, np.maximum(0.69 - z, np.maximum(z - 1.0, 0.05 - p[:, 1])))
+    side = np.maximum(np.abs(z - 0.69 - 0.12 * (0.20 - p[:, 1])) - 0.016, np.maximum(0.125 - x, p[:, 1] - 0.30))
+    return np.minimum(np.maximum(np.abs(around - 0.004) - 0.012, front), np.maximum(np.abs(ribs - 0.002) - 0.010, side)) * 0.8
 
 # The board: a long deck with kicked nose and tail, two hover pods under it, a tube round its edge.
 def deck_outline(p):
@@ -619,7 +660,7 @@ def paint_jacket(p, n):
     color = color * (1 - 0.55 * np.where(in_quilt, smoothstep(0.011, 0.001, seam), 0))[:, None]
     rough = 0.52 + 0.18 * folds
     glow = np.zeros(len(p))
-    # Reflective band, zip, ribbed hem and collar, a paw across the back.
+    # Reflective band, zip, ribbed hem and collar.
     band = np.abs(lie - 0.744)
     color = blend(color, CYAN, smoothstep(0.022, 0.019, band))
     glow = np.maximum(glow, smoothstep(0.020, 0.017, band) * 0.55)
@@ -648,7 +689,7 @@ def paint_jacket(p, n):
     pull = np.where(y > 0, capsule(aside, (0.142, 0, 0.690), (0.146, 0, 0.668), 0.0065), 1)
     color = blend(color, CYAN, smoothstep(0.001, -0.001, pull))
     # The company's badge on the chest: a paw in a ring.
-    bx, bz = x + 0.118, lie - 0.842
+    bx, bz = x + 0.066, lie - 0.842
     disc_at = np.where(y > 0, np.hypot(bx, bz) - 0.031, 1)
     color = blend(color, NAVY, smoothstep(0.001, -0.001, disc_at))
     toes = np.hypot(bx / 1.15, bz + 0.007) - 0.0105
@@ -658,13 +699,6 @@ def paint_jacket(p, n):
     color = blend(color, WHITE, emblem)
     glow = np.maximum(glow * (disc_at > 0.002) * (beside > 0.018), emblem * 0.3)
     height = height + 0.003 * smoothstep(0.002, -0.002, disc_at)
-    paw_z, paw_x = z - 0.835, x
-    paw = np.hypot(paw_x / 1.15, paw_z + 0.018) - 0.040
-    for tx, tz in ((-0.062, 0.026), (-0.023, 0.052), (0.023, 0.052), (0.062, 0.026)):
-        paw = np.minimum(paw, np.hypot((paw_x - tx) * 1.15, paw_z - tz) - 0.019)
-    print_on = smoothstep(0.002, -0.002, paw) * (y < 0)
-    color = blend(color, WHITE, print_on)
-    glow = np.maximum(glow, print_on * 0.35)
     return color, rough, height, glow, None
 
 
@@ -688,6 +722,8 @@ def paint_sleeve(side):
         color = blend(color, NAVY, smoothstep(0.31, 0.29, band))
         color = blend(color, CYAN, smoothstep(0.25, 0.23, band))
         glow = smoothstep(0.24, 0.21, band) * 0.55
+        patch = elbow_patch(p, side)
+        color, glow = blend(color, NAVY, patch), glow * (1 - patch)
         cuff = smoothstep(1.86, 1.88, t)
         height = height + cuff * 0.0025 * np.sin(turn * 20)
         return blend(color, NAVY, cuff), 0.52 + 0.18 * folds, height, glow, None
@@ -761,14 +797,6 @@ def paint_knit(p, n):
     return color, np.full(len(p), 0.88), 0.0045 * raised, None, None
 
 
-def paint_ribbon(p, n):
-    raised = stitches(p[:, 1], p[:, 0])
-    color = blend(MINT * 0.55, MINT, raised)
-    ends = np.minimum(np.abs(p[:, 1] + 0.60), np.minimum(np.abs(p[:, 1] + 0.655), np.abs(p[:, 1] + 0.71)))
-    color = blend(color, WHITE, smoothstep(0.017, 0.013, ends))
-    return color * (0.75 + 0.25 * raised)[:, None], np.full(len(p), 0.88), 0.0035 * raised, None, None
-
-
 def paint_eye(s):
     def paint(p, n):
         x, z = (p[:, 0] - s * 0.158) / 0.074, (p[:, 2] - 1.418) / 0.088
@@ -809,13 +837,49 @@ def paint_goggles(p, n):
     return blend(color, rgb('#ff5fc0'), lamp), rough, height, np.maximum(glow, lamp), None, metal
 
 
-def paint_tray(p, n):
-    q = p - AT['tray'][0]
-    r = np.hypot(q[:, 0], q[:, 1])
-    brushed = fbm(np.stack([r * 60, np.arctan2(q[:, 1], q[:, 0]) * 0.6, q[:, 2]], axis=1), 3, 3, 2)
-    color = np.tile(rgb('#d9deee'), (len(p), 1)) * (0.85 + 0.25 * brushed)[:, None]
-    return color, 0.22 + 0.2 * brushed, np.zeros(len(p)), None, None, 1.0
+def paint_bag(p, n):
+    """Outside a wipe-clean teal with dark corners and the company's paw; inside the foil that keeps soup hot."""
+    q = p - PACK
+    ax, z = np.abs(q[:, 0]), q[:, 2]
+    folds = fbm(p, 14, 4, 61)
+    color = blend(rgb('#13b7cf'), rgb('#0b7f9e'), np.clip(folds * 0.6 - 0.1 + smoothstep(0.05, -0.20, z) * 0.35, 0, 1))
+    height = 0.003 * (folds - 0.5) + 0.0006 * fabric(p)
+    rough, glow = 0.42 + 0.15 * folds, np.zeros(len(p))
+    behind = n[:, 1] < -0.5
+    corner = np.where(behind | (n[:, 1] > 0.5), PACK_HALF[0] - ax, PACK_HALF[1] - np.abs(q[:, 1]))
+    dark = np.maximum(smoothstep(0.030, 0.027, corner), smoothstep(-0.163, -0.167, z))
+    color, height = blend(color, NAVY, dark), height + 0.0015 * dark
+    # A reflective stripe round it, and a flat pocket with a zip.
+    band = np.abs(z + 0.030)
+    stripe = smoothstep(0.0125, 0.0105, band)
+    color = blend(blend(color, NAVY, smoothstep(0.019, 0.017, band)), CYAN, stripe)
+    glow = np.maximum(glow, stripe * 0.6)
+    pocket = behind & (ax < 0.152) & (z < -0.05)
+    zip_ = np.where(pocket, np.abs(z + 0.075), 1)
+    color = blend(blend(color, NAVY, smoothstep(0.010, 0.008, zip_)), rgb('#e8ecff'), smoothstep(0.004, 0.003, zip_))
+    # The paw: large enough to be read from the other end of the street.
+    x, up = q[:, 0], z - 0.075
+    paw = np.hypot(x / 1.15, up + 0.026) - 0.042
+    for tx, tz in ((-0.066, 0.018), (-0.025, 0.050), (0.025, 0.050), (0.066, 0.018)):
+        paw = np.minimum(paw, np.hypot((x - tx) * 1.15, up - tz) - 0.020)
+    print_ = smoothstep(0.002, -0.002, paw) * behind
+    color, glow = blend(color, WHITE, print_), np.maximum(glow, print_ * 0.55)
+    inside = (ax < PACK_HALF[0] - 0.012) & (np.abs(q[:, 1]) < PACK_HALF[1] - 0.012) & (p[:, 2] > FLOOR - 0.012)
+    foil = 0.5 + 0.5 * np.sin((x + z) * 90) * np.sin((x - z + q[:, 1]) * 90)
+    color = np.where(inside[:, None], blend(rgb('#8f9ac4'), rgb('#e6ebff'), foil), color)
+    height, rough, glow = np.where(inside, 0.003 * foil, height), np.where(inside, 0.28, rough), np.where(inside, 0.06, glow)
+    return color, rough, height, glow, None, np.where(inside, 0.6, 0.0)
 
+
+def paint_strap_band(p, n):
+    x, z = np.abs(p[:, 0]), p[:, 2]
+    middle = np.abs(x - 0.128 - 0.10 * np.maximum(0, 0.85 - z))
+    front = (p[:, 1] > 0.06) & (z > 0.72)
+    color = np.tile(NAVY * 1.25, (len(p), 1))
+    line = smoothstep(0.0045, 0.0030, np.abs(middle - 0.0165)) * front
+    buckle = smoothstep(0.002, -0.001, np.maximum(np.abs(z - 0.795) - 0.018, middle - 0.024)) * front
+    color = blend(blend(color, CYAN, line), rgb('#dfe5f7'), buckle)
+    return color, 0.6 - 0.3 * buckle, 0.0008 * np.sin((x + z) * 700) + 0.002 * buckle, line * 0.4 * (1 - buckle), None
 
 def paint_deck(p, n):
     x, y = p[:, 0], p[:, 1]
@@ -851,14 +915,23 @@ def chained(names, blur):
         out = {}
         left = np.ones(len(p))
         for i, name in enumerate(names[:-1]):
+            soft = blur if np.isscalar(blur) else blur[i]
             joint = AT[names[i + 1]][0]
             axis = AT[names[i + 1]][1] - AT[name][0]
             axis = axis / np.linalg.norm(axis)
-            over = smoothstep(-blur, blur, (p - joint) @ axis)
+            over = smoothstep(-soft, soft, (p - joint) @ axis)
             out[name] = left * (1 - over)
             left = left * over
         out[names[-1]] = left
         return out
+    return weights
+
+
+def shoe_weights(side):
+    """The sole stays flat on the board; the soft collar, its tongue and the bow lean with his shin."""
+    def weights(p):
+        soft = smoothstep(0.085, 0.175, p[:, 2] - 0.35 * np.maximum(0, p[:, 1] - 0.06))
+        return {f'foot{side}': 1 - soft, f'leg{side}2': soft}
     return weights
 
 
@@ -872,7 +945,8 @@ def tail_weights(p):
 def torso_weights(p):
     low = smoothstep(0.60, 0.76, p[:, 2])
     high = smoothstep(0.76, 0.92, p[:, 2])
-    return {'hips': 1 - low, 'spine': low * (1 - high), 'chest': high}
+    yoke = 0.85 * high * smoothstep(0.09, 0.19, np.abs(p[:, 0])) * smoothstep(0.84, 0.93, p[:, 2])
+    return {'hips': 1 - low, 'spine': low * (1 - high), 'chest': high - yoke, 'clavL': yoke * (p[:, 0] < 0), 'clavR': yoke * (p[:, 0] > 0)}
 
 
 def shorts_weights(p):
@@ -914,10 +988,11 @@ def build_parts():
         ('glass', goggle_glass, (-0.24, 0.16, 1.48), (0.24, 0.38, 1.74), 0.007, 700, paint_glass, rigid('head'), 1.3),
         ('jacket', jacket, (-0.34, -0.30, 0.46), (0.34, 0.30, 1.10), 0.0105, 7000, paint_jacket, torso_weights, 1.5),
         ('scarf', scarf, (-0.29, -0.29, 0.88), (0.29, 0.29, 1.17), 0.010, 3000, paint_knit, rigid('chest'), 1.1),
-        ('scarf tails', scarf_tails, (-0.20, -0.84, 0.88), (0.08, -0.14, 1.09), 0.0065, 1400, paint_ribbon, chained(['scarf1', 'scarf2', 'scarf3'], 0.10), 1.0),
+        ('straps', straps, (-0.36, -0.30, 0.60), (0.36, 0.32, 1.04), 0.0085, 1600, paint_strap_band, torso_weights, 1.0),
+        ('bag', bag, (-0.28, -0.63, 0.64), (0.28, -0.21, 1.09), 0.0085, 3600, paint_bag, rigid('pack'), 1.2),
+        ('bag rim', bag_rim, (-0.29, -0.62, 1.02), (0.29, -0.23, 1.10), 0.0065, 900, paint_flat(CYAN, 0.4, glow=0.85), rigid('pack'), 0.4),
         ('shorts', shorts, (-0.31, -0.23, 0.32), (0.31, 0.23, 0.68), 0.011, 3000, paint_shorts, shorts_weights, 1.0),
         ('tail', tail, (-0.14, -0.60, 0.48), (0.16, -0.06, 1.08), 0.011, 2200, paint_fur(FUR, 0.045, tail_tip, 5), tail_weights, 0.9),
-        ('tray', tray, (0.29, -0.37, 0.55), (1.03, 0.37, 0.67), 0.0085, 1500, paint_tray, rigid('tray'), 0.9),
         ('deck', board_deck, (-0.29, -0.94, -0.13), (0.29, 0.94, 0.22), 0.0105, 2600, paint_deck, rigid('board'), 1.0),
         ('board tube', board_tube, (-0.29, -0.94, -0.13), (0.29, 0.94, 0.20), 0.0075, 2600, paint_flat(CYAN, 0.4, glow=1.0), rigid('board'), 0.5),
         ('pods', pods, (-0.19, -0.61, -0.19), (0.19, 0.61, -0.04), 0.009, 2400, paint_pods, rigid('board'), 0.8),
@@ -926,16 +1001,18 @@ def build_parts():
     for side, s in (('L', -1), ('R', 1)):
         def reach(a, b):
             return (min(s * a, s * b), max(s * a, s * b))
-        x0, x1 = reach(0.10, 0.66)
-        parts.append((f'sleeve{side}', sleeve(side), (x0, -0.14, 0.46), (x1, 0.14, 1.08), 0.010, 2600, paint_sleeve(side), chained([f'arm{side}1', f'arm{side}2'], 0.06), 1.3))
-        x0, x1 = reach(0.46, 0.76)
-        parts.append((f'paw{side}', paw(side), (x0, -0.15, 0.35), (x1, 0.17, 0.68), 0.0080, 2300, paint_paw(side), paw_weights(side), 1.2))
+        x0, x1 = reach(0.10, 0.60)
+        parts.append((f'sleeve{side}', sleeve(side), (x0, -0.14, 0.53), (x1, 0.14, 1.08), 0.010, 2600, paint_sleeve(side), chained([f'clav{side}', f'arm{side}1', f'arm{side}2'], (0.05, 0.036)), 1.3))
+        x0, x1 = reach(0.39, 0.69)
+        parts.append((f'paw{side}', paw(side), (x0, -0.15, 0.42), (x1, 0.17, 0.755), 0.0080, 2300, paint_paw(side), paw_weights(side), 1.2))
         x0, x1 = reach(0.05, 0.26)
         parts.append((f'shin{side}', shin(side), (x0, -0.12, 0.05), (x1, 0.14, 0.45), 0.010, 1300, paint_shin, chained([f'leg{side}2', f'foot{side}'], 0.03), 0.9))
-        parts.append((f'shoe{side}', shoe(side), (x0, -0.16, -0.02), (x1 + 0.02, 0.27, 0.27), 0.0075, 3000, paint_shoe(side), rigid(f'foot{side}'), 1.3))
+        parts.append((f'shoe{side}', shoe(side), (x0, -0.16, -0.02), (x1 + 0.02, 0.27, 0.27), 0.0075, 3000, paint_shoe(side), shoe_weights(side), 1.3))
         x0, x1 = reach(0.07, 0.24)
         parts.append((f'eye{side}', eye(s), (x0 - 0.01, 0.19, 1.31), (x1 + 0.01, 0.34, 1.53), 0.007, 900, paint_eye(s), rigid(f'eye{side}'), 1.8))
         parts.append((f'happy{side}', happy_eye(s), (x0 - 0.03, 0.18, 1.29), (x1 + 0.03, 0.36, 1.55), 0.008, 700, paint_lid(s), rigid(f'happy{side}'), 1.4))
+        x0, x1 = reach(0.02, 0.28)
+        parts.append((f'shock{side}', shocked_eye(s), (x0, 0.16, 1.28), (x1, 0.39, 1.58), 0.009, 900, paint_shock(s), rigid('shock'), 1.8))
     return parts
 
 
@@ -1095,9 +1172,8 @@ def main():
     triangles = index.reshape(-1, 3)
     pack.add('index', np.concatenate([triangles[~furry], triangles[furry]]).ravel().astype(np.uint32), 1)
     pack.info['bare'] = int((~furry).sum() * 3)
-    # For the scarf, which must not run into the tail: the tail as balls (how far along its four bones, y, z, how thick), and points of the cloth.
-    pack.info['curl'] = [[round(v, 3) for v in (k / (len(TAIL) - 1) * 4, TAIL[k][1], TAIL[k][2], TAIL_R[k])] for k in range(4, 20, 2)]
-    pack.info['cloth'] = [[[x, y, z + up] for y in ys for x, up in ((-0.15, 0), (-0.07, 0), (0.01, 0), (-0.15, 0.06), (-0.04, 0.06))] for ys, z in (((-0.26, -0.32, -0.38), 0.98), ((-0.43, -0.5, -0.57), 0.95), ((-0.63, -0.71, -0.79), 0.95))]
+    # The bag, for whatever goes into it and whatever must keep out of it: its middle, half its size, and where the snacks lie.
+    pack.info['bag'] = {'at': PACK.tolist(), 'half': PACK_HALF.tolist(), 'slots': [[round(float(v), 4) for v in slot] for slot in SLOTS], 'snack': SNACK}
     pack.save(os.path.join(studio.GAME_ART, 'pup.bin'))
 
     # ---- keep the model, with its skeleton, for moves.py and for people ----
@@ -1166,7 +1242,7 @@ def look():
     studio.lamp('AREA', (-2.6, 1.2, 1.6), (0, 0, 1), 120, 1.5, (0.3, 0.85, 1))
     studio.lamp('AREA', (1.5, -2.8, 2.6), (0, 0, 1), 260, 1.5, (1, 0.35, 0.8))
     # The eyes that are shut are only shown by the game when the pup laughs.
-    for name in ('happyL', 'happyR'):
+    for name in ('happyL', 'happyR', 'shock'):
         bpy.data.objects['rig'].pose.bones[name].scale = (0, 0, 0)
     studio.photograph('pup-front.png', (0.9, 4.6, 1.55), (0.05, 0, 0.93), 70, (900, 1000), 48)
     studio.photograph('pup-back.png', (1.3, -4.4, 1.9), (0.05, 0, 0.93), 70, (900, 1000), 48)

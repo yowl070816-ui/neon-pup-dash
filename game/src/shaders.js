@@ -207,7 +207,7 @@ void main() {
 	float rim = pow(1.0 - facing, 3.0) * smoothstep(-0.4, 0.5, n.z + 0.2);
 	lit += (uRim * 0.55 + (left * r + right * l) * 0.25) * rim * (uFurry > 0.5 ? skin * 1.5 + 0.1 : skin * 0.8 + 0.12) * mix(0.4, 1.0, ao);
 	lit += skin * glow * 2.6;
-	lit = mix(lit, vec3(2.2, 0.35, 0.5) * (0.35 + skin), uFlash);
+	lit = mix(lit, (uFlash < 0.0 ? vec3(0.8, 1.7, 2.4) : vec3(2.2, 0.35, 0.5)) * (0.35 + skin), abs(uFlash));
 	color = vec4(fogged(lit, vAt, 1.0), 1.0);
 }`;
 
@@ -428,7 +428,7 @@ void main() {
 	float size = row0.w;
 	vec3 p = at + across * corner.x * size + along * corner.y * size + streak * (corner.y * 0.5 + 0.5);
 	vUv = corner; vTint = tintA; vKind = row1.w;
-	if (vKind > 3.5) p = bend(row0.xyz + vec3(corner * size * vec2(1, 2.2), 0));
+	if (vKind > 3.5) p = bend(row0.xyz + vec3(corner * size * vec2(1, vKind > 6.5 ? 1.5 : 2.2), 0));
 	gl_Position = uView * vec4(p, 1.0);
 }`;
 
@@ -443,10 +443,11 @@ void main() {
 	else if (vKind < 2.5) a = smoothstep(0.12, 0.0, abs(r - 0.82));                     // ring
 	else if (vKind < 3.5) a = smoothstep(1.0, 0.0, abs(vUv.x)) * smoothstep(1.0, 0.2, abs(vUv.y)); // streak
 	else {
-		// Painted on the road before a hazard: arrows on, arrows back, or a cross.
+		// Painted on the road: arrows on, arrows back or a cross before a hazard; arrows to the left or right where he should throw.
 		vec2 q = abs(vUv);
 		float run = vUv.y + (vKind < 4.5 ? q.x : -q.x) * 0.55;
 		float line = vKind > 5.5 ? abs(q.x - q.y) : abs(fract(run * 1.1 - uTime * (vKind < 4.5 ? 1.6 : -1.6)) - 0.5);
+		if (vKind > 6.5) line = abs(fract(((vKind > 7.5 ? vUv.x : -vUv.x) + q.y * 0.55) * 1.1 - uTime * 1.6) - 0.5);
 		a = smoothstep(0.2, 0.13, line) * smoothstep(1.0, 0.86, max(q.x, q.y));
 	}
 	color = vec4(vTint.rgb * vTint.a * a, 0.0);

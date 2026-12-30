@@ -69,7 +69,7 @@ class Take:
 # ---- what the skater does, told as differences from how he stands when he just rolls along ----
 
 BODY = dict(hips='Hips', spine='Spine', chest='Spine1', neck='Neck1', head='Head')
-LEGS, ARMS = 0.42, 0.95  # Wonton's, against a grown man's
+LEGS = 0.42  # Wonton's, against a grown man's
 
 
 def rotvec(m):
@@ -101,17 +101,14 @@ class Skater:
     """He rides with his right foot ahead and Wonton with his left, so everything is seen in a mirror."""
     quiet = None
 
-    def __init__(self, name, standing=False):
+    def __init__(self, name):
         take = Take(name)
         flip = np.array([-1.0, 1, 1])
         other = lambda n: n.replace('Left', '~').replace('Right', 'Left').replace('~', 'Right')
         X = {other(n): smooth(x * flip, 2) for n, x in take.X.items()}
         R = {other(n): r * np.outer(flip, flip) for n, r in take.R.items()}
         front, rear = X['LeftFoot'], X['RightFoot']
-        if standing:
-            way = np.repeat(R['Hips'][:, :2, 1].mean(0)[None], take.frames, 0)
-        else:
-            way = smooth(np.gradient(smooth(front[:, :2], 10), axis=0), 24)
+        way = smooth(np.gradient(smooth(front[:, :2], 10), axis=0), 24)
         way = way / np.linalg.norm(way, axis=1, keepdims=True)
         T = np.zeros((take.frames, 3, 3))
         T[:, 0, 0], T[:, 0, 1], T[:, 1, 0], T[:, 1, 1], T[:, 2, 2] = way[:, 1], -way[:, 0], way[:, 0], way[:, 1], 1
@@ -122,22 +119,26 @@ class Skater:
         self.places = dict(
             hips=level(X['Hips'] - front) * LEGS, foot=level(rear - front) * LEGS,
             hop=level(X['Hips'] - (front + rear) / 2) * LEGS,
-            arm=level(X['LeftHand'] - X['LeftArm']) * ARMS, carry=level(X['RightHand'] - X['RightArm']) * ARMS,
-            elbow=level(X['LeftForeArm'] - (X['LeftHand'] + X['LeftArm']) / 2) * ARMS,
         )
+        # Which way his upper arms and forearms point, seen from his own chest: he stands side on, and his arms go where his chest looks.
+        across = smooth(level(X['LeftArm'] - X['RightArm']) * (1, 1, 0), 3)
+        across /= np.linalg.norm(across, axis=1, keepdims=True)
+        C = np.zeros((take.frames, 3, 3))
+        C[:, 0, 0], C[:, 0, 1], C[:, 1, 0], C[:, 1, 1], C[:, 2, 2] = -across[:, 0], -across[:, 1], across[:, 1], -across[:, 0], 1
+        for side, S in (('l', 'Left'), ('r', 'Right')):
+            for part, a, b in (('upper', 'Arm', 'ForeArm'), ('fore', 'ForeArm', 'Hand')):
+                bone = np.einsum('nij,nj->ni', C, level(X[S + b] - X[S + a]))
+                self.places[f'{part}_{side}'] = bone / np.linalg.norm(bone, axis=1, keepdims=True)
         quiet = Skater.quiet
-        if quiet is None or standing:
-            a, b = (int(1.72 * RATE), take.frames) if not standing else (int(2.2 * RATE), take.frames)
-            middle = {}
+        if quiet is None:
+            a, b, middle = int(1.72 * RATE), take.frames, {}
             for k, r in self.turns.items():
                 u, _s, v = np.linalg.svd(r[a:b].mean(0))
                 middle[k] = u @ v
-            quiet = middle, {k: x[a:b].mean(0) for k, x in self.places.items()}
-            if not standing:
-                Skater.quiet = quiet
+            quiet = Skater.quiet = middle, {k: x[a:b].mean(0) for k, x in self.places.items()}
         self.moves = {k: smooth(rotvec(r @ quiet[0][k].T), 2) for k, r in self.turns.items()}
         for bone, share in dict(hips=0.6, spine=0.55, chest=0.5, neck=0.5, head=0.6).items():
-            self.moves[bone][:, 2] *= share  # a man may turn his back on the way ahead; with a tray of soup Wonton may not
+            self.moves[bone][:, 2] *= share  # a man may turn his back on the way ahead; with soup on his back Wonton may not
         self.moves.update({k + '_at': x - quiet[1][k] for k, x in self.places.items()})
 
     def at(self, t):
@@ -154,19 +155,12 @@ def real(name, t, share=1.0):
     if name not in _loaded:
         if not _loaded and name != '134_02':
             real('134_02', 0)  # the one with the quiet ride in it
-        _loaded[name] = Skater(name, standing=name.startswith('141'))
+        _loaded[name] = Skater(name)
     return {n: v * share for n, v in _loaded[name].at(t).items()}
 
 
 def mix(a, b, k):
     return {n: a[n] * (1 - k) + b[n] * k for n in a}
-
-
-def facing(a, degrees):
-    """The same differences for someone who stands turned that much further to the left."""
-    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
-    turn = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
-    return {n: turn @ v for n, v in a.items()}
 
 
 def medley(t, parts, fade=0.35):

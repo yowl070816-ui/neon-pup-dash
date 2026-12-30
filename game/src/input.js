@@ -6,17 +6,18 @@ const SWIPE = 24;
 /** Calls onMove('left' | 'right' | 'jump' | 'slide'), onMute() and onStart(), which says whether a screen was waiting. */
 export function listenForMoves(target, { onMove, onStart, onMute }) {
 	window.addEventListener('keydown', (event) => {
+		const { key, repeat } = event;
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
-		const move = KEYS[event.key];
+		const move = KEYS[key];
 		if (move) {
 			event.preventDefault();
-			if (event.repeat) return;
+			if (repeat) return;
 			if (move === 'jump' && onStart()) return;
 			onMove(move);
-		} else if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
+		} else if ((key === 'Enter' || key === ' ') && !repeat) {
 			event.preventDefault();
 			onStart();
-		} else if ((event.key === 'm' || event.key === 'M') && !event.repeat) onMute();
+		} else if (/^m$/i.test(key) && !repeat) onMute();
 	});
 
 	// Each finger is followed on its own. A swipe counts as soon as it is long enough,

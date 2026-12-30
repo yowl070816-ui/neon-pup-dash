@@ -3,7 +3,7 @@
 
 /**
  * Picks the next moves for `run`; `steer(run, move)` is the same call the arrow keys make.
- * A bold bot also dashes out for rush orders; the careful one leaves them alone.
+ * A bold bot dashes out for rush orders and for every owl; the careful one feeds those it can reach in one step, and never at the best moment.
  */
 export function autopilot(run, steer, bold = false) {
   const ahead = run.things
@@ -20,8 +20,13 @@ export function autopilot(run, steer, bold = false) {
   }
 
   const rush = bold && ahead.find((thing) => thing.rush && seconds(thing) > -0.02 && seconds(thing) < 0.42 && Math.abs(thing.lane - run.lane) <= 1);
-  const next = rush || ahead.find((thing) => thing.kind === 'drop' || (thing.kind === 'box' && !thing.rush && seconds(thing) > 0.02));
-  const goal = next ? next.lane : run.lane;
+  const next = rush || ahead.find((thing) => thing.kind === 'box' && !thing.rush && seconds(thing) > 0.02);
+  // An owl: to the edge of the road, and once more that way when the moment has come.
+  const owl = run.boxes > 0 && ahead.find((thing) => thing.kind === 'window' && seconds(thing) > 0.06 && seconds(thing) < 0.95);
+  const steps = owl ? Math.abs(owl.side - run.lane) : 9;
+  const wanted = owl && !rush && steps <= (bold ? 2 : 1) && seconds(owl) > 0.1 + 0.15 * steps;
+  if (owl && run.lane === owl.side && seconds(owl) < (bold ? 0.365 : 0.5)) steer(run, owl.side < 0 ? 'left' : 'right');
+  const goal = wanted ? owl.side : next ? next.lane : run.lane;
   if (goal !== run.lane) {
     const side = Math.sign(goal - run.lane);
     const lane = run.lane + side;

@@ -1,5 +1,5 @@
 // The camera: a close look at the pup on the title, then a chase behind it.
-import { lookAt, perspective, times } from './matrix.js';
+import { lookAt, perspective, times } from './gl.js';
 
 const ease = (t) => t * t * (3 - 2 * t);
 
@@ -7,18 +7,28 @@ const CHASE = {
 	wide: { eye: [0, -5, 3.2], look: [0, 7, 0.6], fov: 0.8 },
 	tall: { eye: [0, -7.8, 4.7], look: [0, 6.0, 0.9], fov: 1.22 },
 };
+/** In a turbo he turns round to laugh at us: from higher up, so his lane shows over his head. */
+const ABOVE = {
+	wide: { eye: [0, -5.5, 4], look: [0, 7, 0.45] },
+	tall: { eye: [0, -8, 5.5], look: [0, 6, 0.9] },
+};
+/** The title: low before the board, with room behind him for what is after him. */
+const CHASED = {
+	wide: { eye: [-0.72, -3.2, 0.96], look: [-1.22, 0, 1.70], fov: 0.95 },
+	tall: { eye: [0.1, -5.2, 0.95], look: [0.05, 0, 1.75], fov: 0.98 },
+};
 const HERO = {
 	wide: { eye: [-0.62, -3.95, 1.02], look: [-1.25, 0, 1.33], fov: 0.74 },
-	tall: { eye: [0.1, -6.1, 1.25], look: [0.05, 0, 1.46], fov: 0.86 },
+	tall: { eye: [0.1, -6.1, 1.25], look: [0.05, 0, 2.06], fov: 0.86 }, // he stands under the scores
 };
 
 export function createCamera() {
-	const state = { x: 0, dip: 0, dipSpeed: 0, roll: 0, rush: 0, chase: 0 };
+	const state = { x: 0, dip: 0, dipSpeed: 0, roll: 0, rush: 0, still: CHASED };
 	let view = null;
 
 	return {
 		/** `chase`: 0 looks at the pup's face, 1 rides behind it. */
-		step(dt, { pupX, pupZ, lean, pace, chase, shake, time, aspect, calm, landed, over }) {
+		step(dt, { pupX, pupZ, lean, pace, chase, shake, time, aspect, calm, landed, screen, front }) {
 			const shape = aspect > 0.95 ? 'wide' : 'tall';
 			state.x += (pupX * (shape === 'wide' ? 0.66 : 0.8) - state.x) * Math.min(1, dt * 9);
 			state.roll += ((calm ? 0 : -lean * 0.035) - state.roll) * Math.min(1, dt * 7);
@@ -26,14 +36,13 @@ export function createCamera() {
 			if (landed) state.dipSpeed -= 1.5;
 			state.dipSpeed += (-state.dip * 190 - state.dipSpeed * 17) * dt;
 			state.dip += state.dipSpeed * dt;
-			state.chase = chase;
 
 			const k = ease(chase);
-			const [hero, ride] = [HERO[shape], CHASE[shape]];
-			const between = (a, b) => a.map((v, i) => v + (b[i] - v) * k);
-			const eye = between(hero.eye, ride.eye);
-			const look = between(hero.look, ride.look);
-			if (over && shape === 'tall') look[2] += 0.6 * (1 - k);
+			if (screen !== 'playing') state.still = screen === 'gameOver' ? HERO : CHASED;
+			const [hero, ride, above] = [state.still, CHASE, ABOVE].map((from) => from[shape]);
+			const between = (a, b, by = k) => a.map((v, i) => v + (b[i] - v) * by);
+			const eye = between(between(hero.eye, ride.eye), above.eye, front);
+			const look = between(between(hero.look, ride.look), above.look, front);
 			const out = Math.sin(k * Math.PI);
 			eye[0] += state.x * k - out * 1.2;
 			look[0] += (pupX * 0.35 + state.x * 0.5) * k;

@@ -1,13 +1,11 @@
 // What stands along the street this frame: shops, towers, hazards, boxes and their light on the road.
-import { LANE_WIDTH } from './run.js';
+import { LANE_WIDTH, PLOT, SHOP_KINDS, THROW_SECONDS, hash, shopAt } from './dodgeThrowSmash.js';
 import { BOARD, DANGER, DOOR, RUSH, SNACK } from './palette.js';
-import { turnAbout, turnTimes, turned, writeRows } from './matrix.js';
+import { plus, turnAbout, turnTimes, turned, writeRows } from './gl.js';
 
-const PLOT = 10;
 const WALL = 6.2;
 const FAR = 128;
-export const SHOP_KINDS = 6;
-export const STANDING = ['box', 'low', 'high', 'truck', 'drop', 'cart', 'scooter', 'drone', 'beam', 'boom', 'post', 'ramp'];
+export const STANDING = ['box', 'low', 'high', 'truck', 'window', 'owl', 'cart', 'scooter', 'drone', 'beam', 'boom', 'post', 'ramp'];
 const HINGE = [4.22, 0, 1.54];
 
 /** A growing list of instances: 20 numbers each (three matrix rows, two tints). */
@@ -31,7 +29,7 @@ export class Instances {
 	}
 
 	tint(at, a, aw, b = [0, 0, 0], bw = 0) {
-		this.data.set([a[0], a[1], a[2], aw, b[0], b[1], b[2], bw], at + 12);
+		this.data.set([...a, aw, ...b, bw], at + 12);
 	}
 
 	place(turn, move, size, a = [1, 1, 1], aw = 1, b = [0, 0, 0], bw = 0) {
@@ -46,12 +44,6 @@ export class Instances {
 		this.data.set(r1, at + 4);
 		this.tint(at, color, share);
 	}
-}
-
-export function hash(a, b = 0) {
-	let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263);
-	h = Math.imul(h ^ (h >>> 13), 1274126177);
-	return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /**
@@ -72,18 +64,22 @@ function stance({ kind, lane, from = lane, at }, x, y, time) {
 	return [STILL, [x, y, 0]];
 }
 
-function shopAt(plot, side) {
-	const order = [0, 3, 1, 4, 2, 5];
-	const shift = Math.floor(hash(Math.floor(plot / 6), side) * 2) * 2;
-	return order[(((plot + shift + (side > 0 ? 3 : 0)) % 6) + 6) % 6];
-}
-
 const STILL = [0, 0, 0, 1];
 
+/** The windows stand on the kerb, turned a little to whoever comes along the road. */
+export const KERB = 4.2;
+const facing = (side) => turnAbout([0, 0, 1], -side * 0.6);
+
+/** Where a thrown snack is, `late` seconds ago: out of his paw, in a bow through the window. hand: where that paw is. */
+export function flightAt({ side, at, age, short }, run, hand, late = 0) {
+	const t = Math.max(0, Math.min(1, (age - late - 0.06) / (THROW_SECONDS - 0.06)));
+	const to = [side * (short ? 4.5 : KERB - 0.05), at - run.distance, short ? 0.35 : 1.45];
+	return [0, 1, 2].map((i) => hand[i] + (to[i] - hand[i]) * t + (i === 2 ? 3.2 * t * (1 - t) : 0));
+}
+
 export function createStreet() {
-	const shops = Array.from({ length: SHOP_KINDS }, () => new Instances(8));
-	const pools = Array.from({ length: SHOP_KINDS }, () => new Instances(8));
-	const things = Object.fromEntries([...STANDING, 'lanterns', 'airship', 'gate', 'name0', 'name1', 'name2', 'name3', 'name4'].map((kind) => [kind, new Instances(16)]));
+	const [shops, pools] = [0, 1].map(() => Array.from({ length: SHOP_KINDS }, () => new Instances(8)));
+	const things = Object.fromEntries([...STANDING, 'lanterns', 'airship', 'gate', 'name0', 'name1', 'name2', 'name3', 'name4', 'name5'].map((kind) => [kind, new Instances(16)]));
 	const towers = new Instances(64);
 	const lamps = new Instances(48);
 
@@ -91,10 +87,25 @@ export function createStreet() {
 		lamps.loose([x, y, wide, long], [0, 0, 0, 0], color, power);
 	}
 
+	/** An owl waves with its whole body; fed, it jumps for joy with the box before it. */
+	function layWindow({ side, at, fed }, y, time, now) {
+		const turn = facing(side);
+		const place = (from) => plus([side * KERB, y, 0], turned(turn, from));
+		const since = fed === undefined ? 0 : now - fed;
+		const joy = fed === undefined ? 0 : Math.max(0, 1 - since / 0.9);
+		const light = 1 + 0.12 * Math.sin(time * 7) + joy * 0.35;
+		things.window.place(turn, [side * KERB, y, 0], 1, DOOR, light);
+		const wave = Math.sin(time * 9 + at) * (fed === undefined ? 0.13 : 0.05);
+		const hop = fed === undefined ? Math.abs(Math.sin(time * 4.5 + at)) * 0.05 : Math.abs(Math.sin(since * 11)) * 0.26 * joy;
+		things.owl.place(turnTimes(turn, turnAbout([0, 1, 0], wave)), place([0, 0.20, 1.11 + hop]), 1, DOOR, light);
+		if (fed !== undefined) things.box.place(turn, place([0, -0.12, 1.11]), 0.72, SNACK, 1);
+		glowOnRoad(side * 3.2, y - 0.8, 2.6, 4.2, DOOR, 1.5 * light);
+	}
+
 	return {
 		shops, pools, things, towers, lamps, glowOnRoad,
 
-		lay({ look, distance, time, sprint, airship, gates }) {
+		lay({ look, distance, time, sprint, gates }) {
 			for (const list of [...shops, ...pools, ...Object.values(things), towers, lamps]) list.clear();
 			const first = Math.floor((distance - 9) / PLOT);
 			const last = Math.floor((distance + FAR) / PLOT);
@@ -108,10 +119,10 @@ export function createStreet() {
 					const loose = hash(plot, side + 5) < 0.11 && Math.sin(time * 31 + plot * 3) + Math.sin(time * 47) > 1.1 ? 0.25 : 1;
 					const at = shops[kind].next();
 					shops[kind].data.set(side > 0 ? [1, 0, 0, WALL, 0, 1, 0, y, 0, 0, 1, 0] : [-1, 0, 0, -WALL, 0, -1, 0, y + PLOT, 0, 0, 1, 0], at);
-					shops[kind].tint(at, a, loose, b, 0);
+					shops[kind].tint(at, a, loose, b);
 					const pool = pools[kind].next();
 					pools[kind].data.set([side * 1.2, y + PLOT / 2, side * 5, side * 15], pool);
-					pools[kind].tint(pool, a, loose, b, 0);
+					pools[kind].tint(pool, a, loose, b);
 				}
 				if (plot % 4 === 0 && !gates.some((gate) => Math.abs(gate.at - plot * PLOT - 5) < 7)) {
 					const sway = Math.sin(time * 1.1 + plot) * 0.03;
@@ -136,14 +147,15 @@ export function createStreet() {
 					}
 				}
 			}
-			if (airship) {
-				const drift = ((time * 1.1) % 150) - 75;
-				things.airship.place(STILL, [-drift, 118, 44 + Math.sin(time * 0.4)], 1.5, look.signs[0], 1, look.trims[0]);
-			}
+			things.airship.place(STILL, [75 - ((time * 1.1) % 150), 118, 44 + Math.sin(time * 0.4)], 1.5, look.signs[0], 1, look.trims[0]);
 			if (sprint) glowOnRoad(0, 40, 5, 60, SNACK, 0.22);
 		},
 
-		layRun(run, time, hits) {
+		layRun(run, time, hits, hand) {
+			for (const flight of run.flights) {
+				const share = Math.min(1, flight.age / THROW_SECONDS);
+				things.box.place(turnAbout([0.94, flight.side * 0.34, 0], -share * 7), flightAt(flight, run, hand(flight.side)), 0.65 + share * 0.5, SNACK, 1.8);
+			}
 			for (const thing of run.things) {
 				const y = thing.at - run.distance;
 				let x = thing.lane * LANE_WIDTH;
@@ -165,10 +177,8 @@ export function createStreet() {
 					if (thing.y < 2) glowOnRoad(x, y, 1.3, 1.7, SNACK, 1.0);
 					continue;
 				}
-				if (thing.kind === 'drop') {
-					const cheer = thing.taken ? 1 + Math.min(1.6, Math.max(0, -y * 0.2)) : 1 + 0.12 * Math.sin(time * 7);
-					things.drop.place(STILL, [x, y, 0], 1, DOOR, cheer);
-					glowOnRoad(x, y - 0.6, 3.2, 4.6, DOOR, 1.5 * cheer);
+				if (thing.kind === 'window') {
+					layWindow(thing, y, time, run.time);
 					continue;
 				}
 				if (thing.kind === 'ramp') {
@@ -193,6 +203,18 @@ export function createStreet() {
 				if (thing.kind === 'boom') things.post.place(STILL, [0, y, 0], 1, DANGER, beat);
 				glowOnRoad(at[0] * (thing.wide ? 0 : 1), at[1] - (thing.way ? 0.3 : 1), thing.wide ? 5.5 : 2, thing.way ? 2.4 : 3.2, DANGER, 1.15 * beat);
 			}
+		},
+
+		/** The truck on the title: right behind him, snapping. gone: 0 to 1, as it is left behind when a run starts. */
+		layChaser(time, gone, calm) {
+			const jolt = calm ? 0 : 1;
+			const lunge = Math.max(0, Math.sin(time * 2.1)) ** 3 * 0.55 * jolt;
+			const y = 2.7 - lunge + 130 * gone * gone;
+			const rock = turnTimes(turnAbout([0, 1, 0], Math.sin(time * 5.3) * 0.022 * jolt), turnAbout([1, 0, 0], (-0.05 + Math.sin(time * 7.9) * 0.014) * jolt));
+			things.truck.place(rock, [0.36, y, 0.06 + Math.abs(Math.sin(time * 9)) * 0.05 * jolt], 1.52, DANGER, 0.62 + 0.10 * Math.sin(time * 8));
+			glowOnRoad(0.34, y - 1.6, 2.8, 4.2, DANGER, 1.4 * (1 - gone));
+			// The customer, in the air before them, wings wide for the box he throws.
+			if (gone < 0.3) things.owl.place(turnTimes(turnAbout([0, 0, 1], -0.35), turnAbout([0, 1, 0], -0.22 + Math.sin(time * 9) * 0.1)), [0.98 + gone * 9, -0.1, 0.80 + Math.sin(time * 4.5) * 0.05], 0.60, DOOR, 1.2);
 		},
 
 		layBoxes(boxes) {

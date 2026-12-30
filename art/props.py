@@ -1,6 +1,6 @@
 """Everything that stands on the road or hangs over it, on one shared picture, and the wet asphalt itself.
 
-Meaning comes first: red is danger (jump, duck or dodge), gold is a snack box, mint green is a doorstep, the blue of the board is a ramp.
+Meaning comes first: red is danger (jump, duck or dodge), gold is a snack box, mint green is a hungry owl's window, the blue of the board is a ramp.
 Lanes are 2.3 m apart, so whatever stands in one keeps within 1.13 m of its middle.
 Run: blender -b --factory-startup -P art/props.py
 """
@@ -16,7 +16,7 @@ import studio
 from kit import SLOT, Kit
 from paint import MATERIALS, metal, plain
 from sculpt import curve, rgb, smoothstep, vec
-from shops import AHEAD, BACK, LEFT, STREET, UP, bone_icon, bulbs, glowing, lantern, outline, painted, paw_icon, spread, surface_maps
+from shops import AHEAD, BACK, LEFT, STREET, UP, bone_icon, bulbs, glowing, lantern, outline, painted, paw_icon, shade_over, spread, surface_maps
 from studio import step
 
 SIZE, LIGHT = 2048, 1024
@@ -51,14 +51,18 @@ def box_card(p, n, seed):
     return np.where(trim[:, None], rgb('#fff3d0'), out)
 
 
-def mat_pile(p, n, seed):
-    out = plain('#1f9d78', 0.3, 0.1)(p, n, seed)
-    edge = np.maximum(np.abs(p[:, 0]) / 0.98, np.abs(p[:, 1] - 0.1) / 0.72)
-    return np.where(((edge > 0.84) & (edge < 0.92))[:, None], rgb('#fff6df'), out)
-
+def plumage(color, tips):
+    """Rows of round feathers, each darker toward its end."""
+    def paint(p, n, seed):
+        row = p[:, 2] / 0.062
+        turn = np.arctan2(p[:, 0], -p[:, 1]) * 4.2 + 0.5 * (np.floor(row) % 2)
+        low = np.abs(turn % 1 - 0.5) * 0.9 + (1 - row % 1) * 0.8
+        return plain(color, 0.15, 0.05)(p, n, seed) * (1 - smoothstep(0.72, 0.95, low) * 0.5)[:, None] + rgb(tips) * (smoothstep(0.30, 0.10, low) * 0.12)[:, None]
+    return paint
 
 MATERIALS.update({
-    'stripes': (hazard_stripes, 0.4, 0.1), 'box card': (box_card, 0.45, 0), 'door mat': (mat_pile, 0.95, 0), 'truck body': (truck_side, 0.32, 0.25), 'truck door': (metal('#241a40', -0.1), 0.3, 0.2), 'airship skin': (metal('#f3f1f7', -0.1), 0.35, 0.1),
+    'stripes': (hazard_stripes, 0.4, 0.1), 'box card': (box_card, 0.45, 0), 'plumage': (plumage('#8e79e8', '#d9ccff'), 0.85, 0), 'down': (plumage('#fff1dc', '#ffffff'), 0.9, 0), 'beak': (plain('#ff9a3c', 0.08, 0.05), 0.35, 0), 'eye white': (plain('#fffaf0', 0.03, 0), 0.15, 0), 'eye dark': (plain('#170a24', 0.05, 0), 0.06, 0), 'truck body': (truck_side, 0.32, 0.25), 'truck door': (metal('#241a40', -0.1), 0.3, 0.2), 'airship skin': (metal('#f3f1f7', -0.1), 0.35, 0.1),
+    'monster': (metal('#d8130f', -0.1), 0.26, 0.1), 'tooth': (plain('#fff6e2', 0.05, 0.05), 0.22, 0), 'brow': (metal('#5a0a24', -0.1), 0.3, 0.2), 'throat': (plain('#7a0a1c', 0.10, 0.05), 0.5, 0), 'dark throat': (plain('#2a0214', 0.10, 0.05), 0.5, 0),
     'truck red': (metal('#d41f3f', -0.1), 0.3, 0.15), 'red paint': (metal('#d9264a', 0.05), 0.35, 0.2), 'dark metal': (metal('#2a2740', 0.1), 0.45, 0.5), 'mint gloss': (metal('#1f8f74', 0.03), 0.3, 0.2),
 })
 
@@ -67,6 +71,43 @@ def arrow(kit, at, right, size, way, slot, power=2.2, radius=0.05, stand=0.05):
     s = 1 if way == 'up' else -1
     outline(kit, [(-0.42, 0.02 * s), (0, 0.44 * s), (0.42, 0.02 * s)], at, right, size, slot, power, radius, stand)
     outline(kit, [(0, 0.40 * s), (0, -0.46 * s)], at, right, size, slot, power, radius, stand)
+
+
+def angry_eyes(kit, at, apart, size):
+    """Two eyes that mean it, on the side the pup comes from: white and bulging, small pupils, brows down in the middle. size: their radius."""
+    for s in (-1, 1):
+        middle = np.asarray(at, float) + vec(s * apart, 0, 0)
+        kit.lathe([(1.16 * size, -0.02), (1.16 * size, 0.10 * size), (0.98 * size, 0.20 * size)], middle, 'brow', 24, axis=TOWARD, share=0.5)
+        kit.lathe([(1.0 * size, 0.0), (0.90 * size, 0.26 * size), (0.55 * size, 0.42 * size), (0.0, 0.48 * size)], middle, 'eye white', 26, axis=TOWARD, glow=('white', 0.55), share=0.9)
+        pupil = middle + vec(-s * 0.26 * size, -0.36 * size, -0.20 * size)
+        kit.lathe([(0.46 * size, -0.10 * size), (0.42 * size, 0.06 * size), (0.22 * size, 0.13 * size), (0.0, 0.15 * size)], pupil, 'eye dark', 20, axis=(-s * 0.16, -1, -0.12), share=0.4)
+        kit.ball(pupil + vec(0.13, -0.16, 0.16) * size, 0.085 * size, 'lamp', 8, glow=('white', 2.4), share=0.1)
+        # The lid comes down over the eye, heavier toward the nose.
+        inner, outer = middle + vec(-s * 1.12, -0.34, 0.34) * size, middle + vec(s * 1.24, -0.20, 1.16) * size
+        kit.tube(curve([inner, (inner + outer) / 2 + vec(0, -0.12, 0.06) * size, outer], 9), np.linspace(0.40, 0.22, 9) * size, 'brow', 10, share=0.5)
+
+
+def teeth(kit, x0, x1, z, y, long, wide, down=True, bent=0.0):
+    """A row of fangs from x0 to x1 with their roots at z, the middle ones longest. bent: how far the row arches up."""
+    count = max(2, round((x1 - x0) / wide))
+    r = (x1 - x0) / count * 0.46
+    for i in range(count):
+        t = (i + 0.5) / count
+        arch = math.sin(math.pi * t)
+        far = long * (0.72 + 0.28 * arch) * (1 if i % 2 else 0.84)
+        shape = [(0.0, 0.0), (r * 0.92, 0.0), (r, far * 0.10), (r * 0.66, far * 0.55), (r * 0.16, far * 0.95), (0.0, far)]
+        kit.lathe(shape, (x0 + (x1 - x0) * t, y, z + bent * arch), 'tooth', 10, axis=(0, 0, -1 if down else 1), glow=('white', 0.04), share=0.35)
+
+
+def maw(kit, lip, y):
+    """An open mouth on a wall: an outline of (x, z) points, a dark throat, light round the lips."""
+    lip = np.asarray(lip, float)
+    middle, n = lip.mean(axis=0), len(lip)
+    ring = lambda size, y_: [(x, y_, z) for x, z in middle + (lip - middle) * size]
+    kit.add(ring(1.0, y) + ring(0.80, y - 0.002), [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)], 'dark throat', share=0.5)
+    kit.add(ring(0.80, y - 0.002) + [(middle[0], y - 0.002, middle[1])], [(i, (i + 1) % n, n) for i in range(n)], 'throat', share=0.5)
+    edge = ring(1.03, y - 0.03)
+    kit.tube([*edge, edge[0]], 0.034, 'neon', 7, glow=('danger', 2.8), share=0.2)
 
 
 def low_barrier(kit):
@@ -78,6 +119,9 @@ def low_barrier(kit):
         kit.lathe([(0.0, 0.0), (0.105, 0.01), (0.12, 0.05), (0.12, 0.10), (0.08, 0.17), (0.0, 0.19)], (x, 0, 1.05), 'lamp', 12, glow=('danger', 2.4), share=0.3)
     kit.box((-0.33, -0.15, 0.37), (0.33, -0.09, 1.05), 'panel', bevel=0.03, share=0.8)
     arrow(kit, vec(0, -0.15, 0.71), BACK, 0.54, 'up', 'white', 2.4, 0.034, 0.03)
+    angry_eyes(kit, (0, -0.12, 0.86), 0.66, 0.17)
+    for x0, x1 in ((-0.98, -0.36), (0.36, 0.98)):
+        teeth(kit, x0, x1, 0.60, -0.11, 0.17, 0.125)
     ring = [(-0.30, -0.18, 0.40), (0.30, -0.18, 0.40), (0.30, -0.18, 1.02), (-0.30, -0.18, 1.02), (-0.30, -0.18, 0.40)]
     kit.tube(ring, 0.016, 'neon', 5, glow=('danger', 2.4), share=0.15)
     kit.tube([(-1.0, -0.12, 1.02), (-0.34, -0.12, 1.02)], 0.022, 'neon', 5, glow=('danger', 2.6), share=0.15)
@@ -96,9 +140,8 @@ def high_gantry(kit):
     for z0 in (low + 0.0, 2.55):
         kit.box((-1.11, -0.19, z0), (1.11, 0.19, z0 + 0.19), 'stripes', bevel=0.02, share=1.0)
     arrow(kit, vec(0, -0.17, 2.08), BACK, 0.82, 'down', 'white', 2.4, 0.045, 0.05)
-    for x in (-0.72, 0.72):
-        outline(kit, [(-0.3, 0.2), (0, -0.16), (0.3, 0.2)], vec(x, -0.17, 2.18), BACK, 0.52, 'danger', 2.4, 0.032)
-        outline(kit, [(-0.3, 0.2), (0, -0.16), (0.3, 0.2)], vec(x, -0.17, 1.96), BACK, 0.52, 'danger', 2.4, 0.032)
+    angry_eyes(kit, (0, -0.18, 2.12), 0.70, 0.25)
+    teeth(kit, -1.06, 1.06, low + 0.22, -0.22, 0.25, 0.19)  # to be ducked under
     kit.tube([(-1.08, -0.21, low - 0.02), (1.08, -0.21, low - 0.02)], 0.026, 'neon', 6, glow=('danger', 2.8), share=0.15)
     for x in (-0.9, 0, 0.9):
         kit.box((x - 0.03, -0.03, 2.72), (x + 0.03, 0.03, 3.0), 'dark metal', share=0.2)
@@ -111,16 +154,15 @@ def truck(kit):
     kit.box((-w, 0.0, floor_), (w, 5.2, h), 'truck body', bevel=0.05, share=1.2)
     for z in (0.95, 1.12):
         kit.box((-w - 0.006, 0.08, z), (w + 0.006, 5.15, z + 0.09), 'truck red', skip='zZyY', share=0.5)
-    # Two doors with their bars, hinges and handles.
+    # Its back is a face: whoever rides up to it had better go round.
+    kit.box((-w + 0.05, -0.06, floor_ + 0.02), (w - 0.05, 0.0, h - 0.08), 'monster', bevel=0.04, skip='Y', share=1.6)
+    maw(kit, [(-0.93, 1.60), (-0.88, 1.16), (-0.66, 0.80), (-0.25, 0.70), (0.25, 0.70), (0.66, 0.80), (0.88, 1.16), (0.93, 1.60), (0.48, 1.70), (0.0, 1.66), (-0.48, 1.70)], -0.065)
+    teeth(kit, -0.84, 0.84, 1.62, -0.12, 0.33, 0.28, bent=0.05)
+    teeth(kit, -0.60, 0.60, 0.80, -0.12, 0.20, 0.24, down=False, bent=-0.05)
+    angry_eyes(kit, (0, -0.05, 2.20), 0.48, 0.37)
     for s in (-1, 1):
-        a, b = sorted((s * 0.03, s * (w - 0.07)))
-        kit.box((a, -0.05, floor_ + 0.10), (b, 0.0, h - 0.12), 'truck door', bevel=0.02, skip='Y', share=1.6)
-        kit.tube([(s * 0.13, -0.085, floor_ + 0.14), (s * 0.13, -0.085, h - 0.18)], 0.018, 'steel', 6, share=0.3)
-        kit.box((min(s * 0.09, s * 0.36), -0.10, 1.40), (max(s * 0.09, s * 0.36), -0.065, 1.45), 'steel', bevel=0.008, share=0.3)
-        for z in (0.95, 1.8, 2.6):
-            kit.box((min(s * 0.84, s * 1.0), -0.075, z), (max(s * 0.84, s * 1.0), -0.045, z + 0.07), 'steel', share=0.2)
-        kit.box((min(s * 0.72, s * 1.03), -0.09, 0.66), (max(s * 0.72, s * 1.03), 0.0, 0.92), 'lamp', bevel=0.02, glow=('tail', 2.6), share=0.3)
-        kit.box((min(s * 0.52, s * 0.70), -0.08, 0.70), (max(s * 0.52, s * 0.70), 0.0, 0.88), 'lamp', bevel=0.02, glow=('snack', 1.6), share=0.2)
+        kit.box((min(s * 0.80, s * 1.03), -0.09, 0.62), (max(s * 0.80, s * 1.03), 0.0, 0.76), 'lamp', bevel=0.02, glow=('tail', 2.6), share=0.3)
+        kit.lathe([(0.0, -0.02), (0.13, 0.0), (0.12, 0.12), (0.055, 0.34), (0.0, 0.46)], (s * 0.80, 0.30, h - 0.01), 'tooth', 12, axis=(s * 0.35, 0, 1), share=0.4)  # horns
         for y in (0.9, 1.5, 5.7):
             kit.lathe([(0.0, -0.13), (0.20, -0.13), (0.22, -0.09), (0.36, -0.13), (0.42, -0.08), (0.42, 0.10), (0.30, 0.13)], (s * 0.90, y, 0.42), 'rubber', 18, axis=(-s, 0, 0), share=0.4)
         kit.box((min(s * 0.62, s * 1.02), -0.02, 0.16), (max(s * 0.62, s * 1.02), 0.0, 0.62), 'rubber', share=0.3)
@@ -128,7 +170,6 @@ def truck(kit):
     kit.tube([(-w, -0.06, h - 0.04), (w, -0.06, h - 0.04)], 0.024, 'neon', 5, glow=('danger', 2.2), share=0.15)
     kit.box((-1.04, -0.16, 0.44), (1.04, 0.02, 0.60), 'stripes', bevel=0.02, share=1.0)
     kit.box((-0.95, 0.1, 0.45), (0.95, 5.2, 0.62), 'dark metal', skip='Z', share=0.3)
-    cross(kit, vec(0, -0.10, 1.98), 1.15, 2.8)  # over both doors
     bulbs(kit, [(x, 0.05, h + 0.03) for x in (-0.7, -0.35, 0, 0.35, 0.7)], 'snack', 0.045, 2.0)
     # The cab, lower than the box.
     kit.box((-0.98, 5.35, 0.45), (0.98, 7.0, 2.35), 'truck red', bevel=0.12, share=0.7)
@@ -183,7 +224,11 @@ def cart(kit):
     for i in range(3):
         kit.lathe([(0.05, 0), (0.11, 0.07), (0.10, 0.07), (0.0, 0.03)], (0.78, 0.35, 1.19 + i * 0.05), 'airship skin', 12, share=0.2)
     kit.box((-0.60, -0.10, 0.44), (0.60, 0.06, 1.08), 'panel', bevel=0.03, share=0.7)
-    cross(kit, vec(0, -0.10, 0.76), 0.42)
+    kit.quad((-0.57, -0.104, 0.47), (0.57, -0.104, 0.47), (0.57, -0.104, 1.05), (-0.57, -0.104, 1.05), 'throat', share=0.4)
+    teeth(kit, -0.56, 0.56, 1.04, -0.14, 0.24, 0.16)
+    teeth(kit, -0.50, 0.50, 0.50, -0.14, 0.20, 0.16, down=False)
+    kit.box((-0.92, -0.06, 1.22), (0.92, 0.02, 2.02), 'truck red', bevel=0.03, share=0.7)  # over the counter, where a cook would look out
+    angry_eyes(kit, (0, -0.06, 1.62), 0.46, 0.30)
     kit.box((-1.0, -0.10, 0.24), (1.0, 0.04, 0.40), 'stripes', bevel=0.02, share=0.8)
     for x in (-0.80, 0.80):
         kit.box((x - 0.13, -0.05, 0.60), (x + 0.13, 0.05, 0.92), 'lamp', bevel=0.02, glow=('tail', 1.8), share=0.2)
@@ -222,10 +267,9 @@ def drone(kit):
     low = 1.46
     kit.box((-0.52, -0.40, low + 0.26), (0.52, 0.40, low + 0.72), 'truck door', bevel=0.12, share=1.0)
     kit.box((-0.40, -0.30, low + 0.70), (0.40, 0.30, low + 0.80), 'dark metal', bevel=0.04, share=0.5)
-    # The crate it carries, striped, with the arrow that says: down.
-    kit.box((-0.44, -0.34, low), (0.44, 0.34, low + 0.25), 'stripes', bevel=0.03, share=0.9)
+    # The crate it carries, dark, so that the arrow on it can be read from far away: down.
+    kit.box((-0.44, -0.34, low), (0.44, 0.34, low + 0.25), 'dark metal', bevel=0.03, share=0.9)
     for s in (-1, 1):
-        outline(kit, [(-0.3, 0.2), (0, -0.16), (0.3, 0.2)], vec(s * 0.33, -0.40, low + 0.48), BACK, 0.36, 'danger', 2.6, 0.026)
         kit.tube(curve([(s * 0.46, 0, low + 0.55), (s * 0.66, 0, low + 0.80), (s * 0.80, 0, low + 0.82)], 7), 0.035, 'dark metal', 7, share=0.3)
         for y in (-0.36, 0.36):
             at = (s * 0.80, y, low + 0.84)
@@ -235,7 +279,10 @@ def drone(kit):
             kit.tube([(at[0] + math.cos(a) * 0.29, at[1] + math.sin(a) * 0.29, at[2]) for a in turns], 0.024, 'neon', 5, glow=('danger', 2.2), share=0.12)
             for a in (0.4, 0.4 + math.tau / 3, 0.4 + 2 * math.tau / 3):
                 kit.add([(at[0] + math.cos(a + d) * r, at[1] + math.sin(a + d) * r, at[2] + 0.055) for d, r in ((-0.6, 0.05), (-0.12, 0.27), (0.12, 0.27), (0.6, 0.05))], [(0, 1, 2, 3), (3, 2, 1, 0)], 'steel', share=0.15)
-    arrow(kit, vec(0, -0.40, low + 0.48), BACK, 0.36, 'down', 'white', 2.6, 0.026, 0.05)
+    arrow(kit, vec(0, -0.43, low + 0.30), BACK, 0.58, 'down', 'white', 2.8, 0.036, 0.03)
+    angry_eyes(kit, (0, -0.41, low + 0.54), 0.30, 0.150)
+    for s in (-1, 1):
+        teeth(kit, s * 0.38 - 0.07, s * 0.38 + 0.07, low + 0.28, -0.40, 0.17, 0.07)
     rim = [(-0.50, 0.30), (0.50, 0.30), (0.50, 0.62), (0.42, 0.70), (-0.42, 0.70), (-0.50, 0.62), (-0.50, 0.30)]
     kit.tube([(x, -0.41, low + z) for x, z in rim], 0.018, 'neon', 5, glow=('danger', 2.4), share=0.12)
     # One red eye on a gimbal, and lamps along the belly.
@@ -328,25 +375,59 @@ def snack_box(kit):
         kit.tube([(0.02 + s, -0.18, 0.44), (0.16 + s * 2, 0.10, 0.92)], [0.014, 0.018], 'red paint', 6, share=0.2)
 
 
-def doorstep(kit):
-    """Deliver here: a glowing green doorway with a welcome mat and a paw over it."""
-    r, high = 1.03, 2.35
-    turns = np.linspace(0, math.pi, 17)
-    frame_ = [(r, 0)] + [(math.cos(a) * r, high + math.sin(a) * r * 0.75) for a in turns] + [(-r, 0)]
-    for shift, size, mat, glow, sides in ((0.0, 0.08, 'mint gloss', None, 8), (-0.11, 0.045, 'neon', ('door', 2.8), 7), (0.13, 0.03, 'neon', ('door', 1.8), 5)):
-        kit.tube([(x, shift, z) for x, z in frame_], size, mat, sides, glow=glow, share=0.8 if glow is None else 0.2)
-    inner = [(x * 0.90, 0.0, z * 0.965) for x, z in frame_]
-    inner[0], inner[-1] = (r * 0.90, 0, 0.02), (-r * 0.90, 0, 0.02)
-    kit.tube(inner, 0.022, 'neon', 5, glow=('white', 1.4), share=0.15)
-    for x in (-r, r):
-        kit.box((x - 0.10, -0.20, 0), (x + 0.10, 0.20, 0.32), 'mint gloss', bevel=0.03, share=0.7)
-        lantern(kit, (x * 0.97, -0.28, 0.72), 0.12, 'door', 1.4)
-    kit.box((-0.90, -0.62, 0.012), (0.90, 0.82, 0.035), 'door mat', skip='z', share=1.0)
-    paw_icon(kit, vec(0, -0.05, high + r * 0.75 + 0.62), BACK, 0.92, 'door')
-    paw_icon(kit, vec(0, -0.02, high + r * 0.75 + 0.62), BACK, 0.92, 'door')
-    kit.lathe([(0.0, -0.05), (0.56, -0.05), (0.60, 0.0), (0.56, 0.05), (0.0, 0.05)], (0, 0.08, high + r * 0.75 + 0.62), 'mint gloss', 26, axis=(0, -1, 0), share=0.8)
-    arrow(kit, vec(0, -0.62, 0.05), BACK, 0.01, 'up', 'door', 0.0, 0.001)
+def window(kit):
+    """Throw it in here: a night window on the kerb, 1.2 m wide, lit mint green, a paw over its roof."""
+    kit.box((-0.60, 0.0, 0.15), (0.60, 0.52, 1.04), 'mint gloss', bevel=0.035, share=0.9)
+    kit.box((-0.64, -0.03, 0.15), (0.64, 0.55, 0.29), 'dark metal', bevel=0.02, share=0.4)
+    for x in np.linspace(-0.48, 0.48, 7):  # a boarded front
+        kit.box((x - 0.062, -0.022, 0.34), (x + 0.062, 0.0, 0.97), 'mint gloss', bevel=0.012, skip='Y', share=0.5)
+    paw_icon(kit, vec(0, -0.03, 0.66), BACK, 0.50, 'door')
+    kit.box((-0.72, -0.24, 1.04), (0.72, 0.52, 1.11), 'white paint', bevel=0.02, share=0.8)
+    kit.tube([(-0.72, -0.25, 1.075), (0.72, -0.25, 1.075)], 0.022, 'neon', 6, glow=('door', 3.0), share=0.15)
+    # The room behind it: one glowing wall, and shelves of nothing much.
+    kit.quad((-0.55, 0.48, 1.11), (0.55, 0.48, 1.11), (0.55, 0.48, 2.42), (-0.55, 0.48, 2.42), 'lamp', glow=('door', 0.55), share=0.6)
+    for s in (-1, 1):
+        kit.box((s * 0.60 - 0.06, 0.0, 1.11), (s * 0.60 + 0.06, 0.52, 2.44), 'mint gloss', bevel=0.02, share=0.6)
+        lantern(kit, (s * 0.76, -0.16, 2.12), 0.13, 'door', 1.5)
+    kit.box((-0.70, -0.06, 2.42), (0.70, 0.56, 2.56), 'mint gloss', bevel=0.03, share=0.6)
+    turns = np.linspace(0, math.pi, 13)
+    for out, size, power in ((0.0, 0.032, 3.2), (0.10, 0.020, 2.0)):
+        arch = [(-0.53 - out, -0.03, 1.13)] + [(-math.cos(a) * (0.53 + out), -0.03, 2.10 + out + math.sin(a) * 0.26) for a in turns] + [(0.53 + out, -0.03, 1.13)]
+        kit.tube(arch, size, 'neon', 6, glow=('door', power), share=0.2)
+    kit.quad((-0.56, -0.012, 2.12), (0.56, -0.012, 2.12), (0.56, -0.012, 2.44), (-0.56, -0.012, 2.44), 'mint gloss', share=0.3)
+    # Its awning, turned from the shops' way of facing to this one's.
+    kept = kit.move.copy()
+    kit.move = kept @ np.array([[0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1.0]])
+    shade_over(kit, -0.74, 0.74, 2.60, 0.46, 'mint awning', 0.20)
+    kit.move = kept
+    # The sign everyone sees from the far end of the street.
+    middle = vec(0, 0.20, 3.12)
+    kit.lathe([(0.0, -0.05), (0.50, -0.05), (0.54, 0.0), (0.50, 0.05), (0.0, 0.05)], middle, 'panel', 26, axis=(0, -1, 0), share=0.8)
+    round_ = np.linspace(0, math.tau, 27)
+    kit.tube([middle + vec(math.cos(a) * 0.53, -0.05, math.sin(a) * 0.53) for a in round_], 0.034, 'neon', 6, glow=('door', 3.2), share=0.2)
+    paw_icon(kit, middle + vec(0, -0.03, 0), BACK, 0.80, 'door')
+    paw_icon(kit, middle + vec(0, 0.0, 0), BACK, 0.80, 'door')
 
+
+def owl(kit):
+    """Who sits in it, 0.85 m tall, both wings up: here, over here!"""
+    kit.lathe([(0.0, 0.0), (0.19, 0.01), (0.27, 0.10), (0.305, 0.24), (0.29, 0.40), (0.25, 0.50), (0.0, 0.56)], (0, 0, 0), 'plumage', 22, share=1.2)
+    kit.lathe([(0.0, 0.0), (0.13, 0.02), (0.205, 0.10), (0.215, 0.18), (0.16, 0.28), (0.0, 0.34)], (0, -0.115, 0.07), 'down', 20, share=0.9)
+    kit.ball((0, -0.01, 0.62), 0.285, 'plumage', 24, squash=0.86, share=1.3)
+    for s in (-1, 1):
+        # A round face, two ear tufts and eyes that take up most of it.
+        kit.lathe([(0.10, -0.06), (0.152, -0.03), (0.148, 0.015), (0.10, 0.045), (0.0, 0.055)], (s * 0.118, -0.222, 0.63), 'down', 20, axis=(s * 0.30, -1, 0.06), share=0.6)
+        kit.lathe([(0.105, -0.01), (0.092, 0.020), (0.055, 0.042), (0.0, 0.050)], (s * 0.125, -0.268, 0.64), 'eye white', 20, axis=(s * 0.28, -1, 0.08), glow=('white', 0.35), share=0.6)
+        kit.lathe([(0.044, -0.02), (0.042, 0.004), (0.026, 0.019), (0.0, 0.024)], (s * 0.112, -0.306, 0.645), 'eye dark', 16, axis=(s * 0.20, -1, 0.10), share=0.4)
+        kit.ball((s * 0.112 - 0.014, -0.328, 0.663), 0.010, 'lamp', 8, glow=('white', 2.0), share=0.1)
+        kit.tube([(s * 0.14, -0.06, 0.80), (s * 0.205, -0.075, 0.92), (s * 0.285, -0.06, 1.02)], [0.085, 0.052, 0.008], 'plumage', 10, share=0.5)
+        # Three long feathers a wing.
+        root = vec(s * 0.25, -0.02, 0.36)
+        for spread_, long, thick in ((0.20, 0.44, 0.062), (0.52, 0.42, 0.058), (0.86, 0.34, 0.050)):
+            way = vec(s * math.sin(spread_ + 0.45), -0.12, math.cos(spread_ + 0.45))
+            kit.tube(curve([root, root + way * long * 0.5 + vec(s * 0.03, 0, 0), root + way * long], 6), [0.075, thick * 1.35, thick * 1.35, thick * 1.2, thick, 0.022], 'plumage', 9, share=0.5)
+        kit.ball((s * 0.10, -0.20, 0.025), 0.050, 'beak', 9, squash=0.6, share=0.2)
+    kit.tube([(0, -0.27, 0.585), (0, -0.345, 0.56), (0, -0.352, 0.505)], [0.050, 0.036, 0.008], 'beak', 9, share=0.3)
 
 def lantern_string(kit):
     """Hung from roof to roof, 13 m across."""
@@ -405,6 +486,21 @@ def gate_name(text, top=5.83, size=0.80, *how, **more):
     return lambda kit: kit.words(text, (0, -0.17, top), BACK, UP, size, *how, **more)
 
 
+def finish(kit):
+    """Where the minute ends: a banner low enough to be read under the clock, and a chequered line of light across the road."""
+    kit.box((-3.3, -0.12, 3.42), (3.3, 0.0, 4.66), 'panel', bevel=0.05, share=0.9)
+    kit.words('FINISH!', (0, -0.13, 4.42), BACK, UP, 0.96, 'rush', 'both', 'trim', 1.6)
+    for s in (-1, 1):
+        kit.tube([(s * 3.0, 0.0, 4.6), (s * 3.0, 0.0, 4.9)], 0.05, 'steel', 6, share=0.1)
+    kit.tube([(-3.3, -0.14, 3.42), (3.3, -0.14, 3.42)], 0.035, 'neon', 6, glow=('snack', 2.6), share=0.2)
+    side = 7.6 / 10
+    for row in range(4):
+        for i in range(10):
+            x, y = -3.8 + i * side, -1.5 + row * side
+            on = (i + row) % 2 == 0
+            kit.quad((x, y, 0.02), (x + side, y, 0.02), (x + side, y + side, 0.02), (x, y + side, 0.02), 'lamp' if on else 'panel', share=0.1, **(dict(glow=('white', 1.5)) if on else {}))
+
+
 # Every district writes its name its own way: by hand, sprayed on a crate, in pixels, as a setting sun, at full speed.
 NAMES = [
     gate_name('Lantern Row', 5.90, 0.92, 'hand', slot='trim', power=2.6, second='sign'),
@@ -412,8 +508,9 @@ NAMES = [
     gate_name('ARCADE HILL', 5.82, 0.80, 'lamps', 'solid', 'trim', 1.4, gap=1.8),
     gate_name('SUNRISE LINE', 5.82, 0.78, 'sunset', 'solid', 'trim', 1.3),
     gate_name('FINAL SPRINT', 5.82, 0.78, 'rush', 'both', 'trim', 1.2),
+    finish,
 ]
-THINGS = [('low', low_barrier, 'danger'), ('high', high_gantry, 'danger'), ('truck', truck, 'danger'), ('box', snack_box, 'snack'), ('drop', doorstep, 'door'),
+THINGS = [('low', low_barrier, 'danger'), ('high', high_gantry, 'danger'), ('truck', truck, 'danger'), ('box', snack_box, 'snack'), ('window', window, 'door'), ('owl', owl, 'door'),
     ('cart', cart, 'danger'), ('scooter', scooter, 'danger'), ('drone', drone, 'danger'), ('beam', beam, 'danger'), ('boom', boom, 'danger'), ('post', post, 'danger'), ('ramp', ramp, 'sign'), ('lanterns', lantern_string, 'sign'), ('airship', airship, 'trim'),
     ('gate', gate, 'sign'), *((f'name{i}', build, 'trim') for i, build in enumerate(NAMES)),
 ]
@@ -434,7 +531,7 @@ def props():
     thing = kit.object('props')
     shares = np.sqrt(np.array(kit.shares))
     where_x = np.array([ranges_index(ranges, k) for k in range(len(kit.faces))])
-    scales = {'truck': 0.70, 'box': 1.5, 'low': 1.0, 'high': 1.0, 'drop': 0.95, 'cart': 0.8, 'scooter': 1.0, 'drone': 0.95, 'beam': 0.6, 'boom': 0.6, 'post': 0.5, 'ramp': 0.8}
+    scales = {'truck': 0.70, 'box': 1.5, 'low': 1.0, 'high': 1.0, 'window': 1.0, 'owl': 1.5, 'cart': 0.8, 'scooter': 1.0, 'drone': 0.95, 'beam': 0.6, 'boom': 0.6, 'post': 0.5, 'ramp': 0.8}
     smaller = np.array([scales.get(name, 0.35) for name in ranges])[where_x]
     studio.unwrap(thing, margin=0.0012, angle=50, scale=lambda f: shares[f] * smaller[f])
     # Paint in each thing's own space: 30 m steps are taken off again.

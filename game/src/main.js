@@ -1,28 +1,31 @@
 // Neon Pup Dash: title -> 60-second run -> game over -> restart. Joins the parts:
-// run.js has the rules, stage.js draws the 3D street, screens.js the words and numbers over it.
-import { difficultyAt } from './difficulty.js';
-import { LANE_WIDTH, MAX_COMBO, scoreOf, startRun, steer, stepRun } from './run.js';
-import { listenForMoves } from './input.js';
+// dodgeThrowSmash.js has the rules, stage.js draws the 3D street, titleHudGameOver.js the words and numbers over it.
+import { AIM, LANE_WIDTH, MAX_COMBO, hash, nextToSmash, scoreOf, startRun, steer, stepRun } from './dodgeThrowSmash.js';
+import { RUN_SECONDS, difficultyAt } from './risingDifficulty.js';
+import { SCORE_SETTLED, drawBanner, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen } from './titleHudGameOver.js';
 import { createStage } from './stage.js';
+import { listenForMoves } from './input.js';
 import { createCamera } from './camera.js';
-import { BOARD, DANGER, DOOR, RUSH, SNACK, linear, lookOf, scaled } from './palette.js';
-import { hash } from './street.js';
-import { turnAbout, turnTimes } from './matrix.js';
-import { drawBanner, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen } from './screens.js';
+import { KERB, flightAt } from './street.js';
 import { boardColor, boardReacts, lightBoard } from './board.js';
 import { drawComet, igniteTurbo, smashHazard } from './turbo.js';
-import { RING, STREAK, burst, createSparks, drawWords, looseBoxes, ring, say, spill, stepSparks, toss } from './sparks.js';
+import { RING, STREAK, burst, createSparks, drawWords, looseBoxes, ring, say, spill, stepSparks } from './sparks.js';
 import { loadLetters } from './neonText.js';
 import { createSound } from './sound.js';
+import { BOARD, DANGER, DOOR, RUSH, SNACK, linear, lookOf, scaled } from './palette.js';
+import { turnAbout, turnTimes } from './gl.js';
 import { keep, recall } from './memory.js';
 
+const GATES_AT = [15, 30, 45, 50, 60];
 const STEP = 1 / 120;
 const COUNTDOWN = 1.5;
-const CHANGES = [15, 30, 45, 50];
-const GATE_AHEAD = 4;
+const GATE_AHEAD = [4, 4, 4, 4, 2.6];
+const FINISH = 5;
 const HOVER = 0.36;
 const SIZES = [1, 0.8, 0.62, 0.48, 0.36];
-const [GOLD, MINT, RED, BLUE] = ['#ffd84a', '#5dffb0', '#ff4d6a', '#6ab8ff'];
+const [GOLD, MINT, RED, BLUE, PALE] = ['#ffd84a', '#5dffb0', '#ff4d6a', '#6ab8ff', '#ffb0bd'];
+
+const CALM = { scorePop: 0, comboPop: 0, shake: 0, flash: 0, boost: 0, lean: 0, fade: 1, turbo: 0, front: 0 };
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
@@ -34,47 +37,48 @@ const camera = createCamera();
 const game = {
 	screen: 'loading', loaded: 0, clock: 0, run: null, view: null, sparks: createSparks(), hits: new Map(), gates: [],
 	countdown: 0, banner: null, endedFor: 0, result: null, best: Math.max(0, Number(recall('best')) || 0),
-	feel: { scorePop: 0, comboPop: 0, shake: 0, flash: 0, boost: 0, lean: 0, fade: 1, turbo: 0 },
-	chase: 0, distance: 120, pupX: 0, landed: false, leftover: 0, freeze: 0, hidden: false, paused: false, toast: null, quality: 1, gaps: { count: 0, sum: 0, first: 0, settled: false },
+	feel: { ...CALM },
+	chase: 0, distance: 120, pupX: 0, landed: false, fled: false, leftover: 0, freeze: 0, hidden: false, paused: false, toast: null, quality: 1, gaps: { count: 0, sum: 0, first: 0, settled: false },
 };
 let stage = null;
 
 function startGame(seed = Math.floor(Math.random() * 1e9)) {
-	game.run = startRun(seed);
+	game.fled = game.screen === 'title';
+	game.run = startRun(seed, game.distance); // from where he is: no house may jump
 	game.sparks = createSparks();
 	game.hits = new Map();
-	game.gates = [gateAt(24, 0)];
+	game.gates = [gateAt(game.distance + 24, 0)];
 	game.screen = 'playing';
 	game.countdown = COUNTDOWN;
-	game.leftover = 0;
-	game.banner = { text: 'READY?', small: 'DELIVER BEFORE THE NOODLES GO COLD', color: '#37e6ff', age: 0, life: 0.95 };
-	Object.assign(game.feel, { scorePop: 0, comboPop: 0, shake: 0, flash: 0, boost: 0, lean: 0, fade: 1, turbo: 0 });
+	game.leftover = game.freeze = 0;
+	game.banner = { text: 'READY?', small: 'FEED THE OWLS. MIND THE RED.', color: '#37e6ff', age: 0, life: 0.95 };
+	Object.assign(game.feel, CALM);
 	sound.play('count');
 }
 
 function raiseGates(run, was) {
-	CHANGES.forEach((change, i) => {
-		const from = change - GATE_AHEAD;
-		if (was < from && run.time >= from) game.gates.push(gateAt(run.distance + run.speed * GATE_AHEAD, i + 1));
+	GATES_AT.forEach((change, i) => {
+		const from = change - GATE_AHEAD[i];
+		if (was < from && run.time >= from) game.gates.push(gateAt(run.start + run.distance + run.speed * GATE_AHEAD[i], i + 1));
 	});
+	// However fast he was: he goes through the last gate as the minute ends.
+	const last = game.gates.at(-1);
+	if (last.name === FINISH) last.at = run.start + run.distance + (RUN_SECONDS - run.time) * run.level.speed - 1;
 }
 
 function gateAt(near, name) {
 	const at = Math.round(near / 10) * 10; // between two houses
 	const look = lookOf(Math.min(name, 3), 1);
-	return name === 4 ? { at, name, color: SNACK, trim: linear('#fff0b0') } : { at, name, color: look.edges[0], trim: look.edges[1] };
+	return name > 3 ? { at, name, color: SNACK, trim: linear('#fff0b0') } : { at, name, color: look.edges[0], trim: look.edges[1] };
 }
 
 function finishGame() {
 	const score = scoreOf(game.run);
 	const isBest = score > game.best;
-	if (isBest) {
-		game.best = score;
-		keep('best', String(score));
-	}
+	if (isBest) keep('best', String((game.best = score)));
 	game.result = { score, best: game.best, isBest };
 	game.screen = 'gameOver';
-	game.distance = game.run.distance;
+	game.distance = game.run.start + game.run.distance;
 	game.endedFor = 0;
 	game.banner = null;
 	game.feel.flash = 0.6;
@@ -82,7 +86,7 @@ function finishGame() {
 
 function pressStart() {
 	sound.wake();
-	if (game.screen === 'title' || (game.screen === 'gameOver' && game.endedFor > 0.7)) {
+	if (game.screen === 'title' || (game.screen === 'gameOver' && game.endedFor > SCORE_SETTLED)) {
 		startGame();
 		return true;
 	}
@@ -104,6 +108,7 @@ function update(dt) {
 	for (const name of ['scorePop', 'comboPop', 'shake', 'flash']) feel[name] = Math.max(0, feel[name] - dt * 3.2);
 	feel.boost *= Math.exp(-dt * 2.6);
 	feel.turbo += ((game.screen === 'playing' && run.turbo > 0 ? 1 : 0) - feel.turbo) * Math.min(1, dt * 9);
+	feel.front = Math.max(0, Math.min(1, feel.front + (game.screen === 'playing' && run.turbo > 0.55 ? dt : -dt) / 0.35));
 	feel.fade = Math.min(1, feel.fade + dt / 0.9);
 	game.landed = false;
 	if (game.toast && (game.toast.left -= dt) <= 0) game.toast = null;
@@ -111,9 +116,10 @@ function update(dt) {
 
 	const before = distanceNow();
 	if (game.screen !== 'playing') {
-		game.distance += dt * 1.1;
+		// On the title he flees toward us, so the street runs away from us.
+		game.distance += dt * (game.screen === 'title' && !calm ? -9 : 1.1);
 		game.chase = Math.max(0, game.chase - dt / 0.9);
-		game.pupX += (0 - game.pupX) * Math.min(1, dt * 6);
+		game.pupX *= 1 - Math.min(1, dt * 6);
 		feel.lean *= Math.exp(-dt * 8);
 		if (game.screen === 'gameOver') {
 			const was = game.endedFor;
@@ -141,7 +147,7 @@ function update(dt) {
 				const was = run.time;
 				stepRun(run, STEP);
 				raiseGates(run, was);
-				if (CHANGES.some((at) => was < at - 1.2 && run.time >= at - 1.2)) sound.play('rise');
+				if (GATES_AT.some((at) => was < at - 1.2 && run.time >= at - 1.2)) sound.play('rise');
 				if (run.level.sprint && Math.floor(run.time) !== Math.floor(was)) sound.play('tick');
 				react(run);
 			}
@@ -153,7 +159,8 @@ function update(dt) {
 	stepSparks(game.sparks, dt, Math.max(0, distanceNow() - before));
 }
 
-const distanceNow = () => (game.screen === 'playing' ? game.run.distance : game.distance);
+/** Where he is among the houses. Hazards, windows and boxes count from the start of the run instead. */
+const distanceNow = () => (game.screen === 'playing' ? game.run.start + game.run.distance : game.distance);
 
 function react(run) {
 	const { feel, sparks } = game;
@@ -168,28 +175,27 @@ function react(run) {
 			burst(sparks, [run.x, 1.2, run.y + 1], event.rush ? 40 : 12, color, event.rush ? 6 : 3.4, { ahead: 6 });
 			ring(sparks, [run.x, 1.2, run.y + 1], color, 0.2, event.rush ? 4 : 1.7);
 			if (event.rush) say(sparks, over, `RUSH! +${event.points}`, BLUE, 40);
-			else if (event.spare > 0) say(sparks, over, `EXTRA +${event.points}`, GOLD, 24, 0.5);
+			else if (event.spare > 0) say(sparks, over, `FULL BAG +${event.points}`, GOLD, 24, 0.5);
 			feel.scorePop = event.rush ? 1 : 0.6;
 		} else if (event.type === 'deliver') {
-			const { at } = stage?.move.tray ?? { at: chest };
-			toss(sparks, at, event.boxes);
-			burst(sparks, [run.x, 1.5, 1.8], 60, DOOR, 6.5, { ahead: 12 });
-			burst(sparks, [run.x, 1.5, 1.8], 20, [1, 1, 1], 5, { ahead: 12 });
-			ring(sparks, [run.x, 1.5, 1.6], DOOR, 0.8, 11);
-			say(sparks, over, `+${event.points}`, MINT, 54, 0.85);
+			const at = [event.side * KERB, event.at - run.distance, 1.7];
+			burst(sparks, at, event.perfect ? 44 : 22, DOOR, event.perfect ? 7.5 : 5);
+			burst(sparks, at, event.perfect ? 14 : 6, SNACK, 6);
+			for (const size of event.perfect ? [0.4, 1.1] : [0.4]) ring(sparks, at, DOOR, size, 8);
+			say(sparks, over, `${event.perfect ? 'PERFECT! ' : ''}+${event.points}`, MINT, event.perfect ? 48 : 40, 0.75);
 			feel.scorePop = feel.comboPop = 1;
 		} else if (event.type === 'crash') {
 			knockAway(run);
 			burst(sparks, chest, 46, DANGER, 7);
 			burst(sparks, chest, 16, [1, 0.9, 0.7], 6);
 			ring(sparks, chest, DANGER, 0.4, 12);
-			spill(sparks, stage?.move.tray.at ?? chest, event.boxes);
+			spill(sparks, stage?.move.bag.slot(4) ?? chest, event.boxes);
 			say(sparks, over, event.boxes ? 'SPILLED!' : 'OUCH!', RED, 46, 0.95);
 			feel.shake = feel.flash = 1;
 			game.freeze = calm ? 0 : 0.07;
 		} else if (event.type === 'turbo') {
 			igniteTurbo(sparks, run);
-			game.banner = { text: 'TURBO!', small: 'SMASH EVERYTHING', color: BLUE, age: 0, life: 1 };
+			game.banner = { text: 'TURBO!', color: BLUE, age: 0, life: 1 };
 			feel.boost = 1;
 			sparks.words = [];
 		} else if (event.type === 'smash') {
@@ -198,11 +204,16 @@ function react(run) {
 			feel.shake = Math.max(feel.shake, 0.6);
 			feel.scorePop = 1;
 			game.freeze = calm ? 0 : 0.035;
-		} else if (event.type === 'missed') say(sparks, over, 'MISSED THE DOOR', '#ffb0bd', 32, 0.95);
+		} else if (event.type === 'short') {
+			const at = [event.side * 4.5, event.at - run.distance, 0.4];
+			spill(sparks, at, 1);
+			burst(sparks, at, 14, SNACK, 3);
+			say(sparks, over, 'TOO SOON!', PALE, 32, 0.8);
+		} else if (event.type === 'missed') say(sparks, over, 'HUNGRY OWL! COMBO -1', PALE, 26, 0.8);
+		else if (event.type === 'empty') say(sparks, over, 'BAG IS EMPTY!', PALE, 32, 0.8);
 		else if (event.type === 'close') say(sparks, [run.x, 0, run.y + 2.1], `CLOSE! +${event.points}`, '#ffffff', 34);
-		else if (event.type === 'land') {
-			game.landed = true;
-		} else if (event.type === 'district') {
+		else if (event.type === 'land') game.landed = true;
+		else if (event.type === 'district') {
 			feel.fade = 0;
 			game.banner = { text: 'SPEED UP!', color: run.level.district.glow, age: 0, life: 1, share: 0.66 };
 		} else if (event.type === 'sprint') {
@@ -233,33 +244,37 @@ function render(dt) {
 	const pace = paceNow() + feel.turbo * 0.45;
 	const bend = calm ? [0, 0] : [Math.sin(distance * 0.0062) * 0.00115 * game.chase, -0.00042 + Math.sin(distance * 0.0041 + 1) * 0.00022];
 	const height = playing ? run.y : 0;
-	const spin = Math.PI * (1 - smooth(game.chase));
+	const front = smooth(feel.front);
+	const spin = Math.PI * (1 - smooth(game.chase) + front);
 	const lift = HOVER + (1 - game.chase) * 0.08 + height + Math.sin(clock * 3) * 0.018;
 	const turn = turnTimes(turnAbout([0, 0, 1], spin + -0.2 * (1 - game.chase) - feel.lean * 0.16), turnAbout([0, 1, 0], feel.lean * 0.17 + (1 - game.chase) * 0.12));
 	const eye = camera.step(dt, {
-		pupX: game.pupX, pupZ: height, lean: feel.lean, pace, chase: game.chase, shake: feel.shake, time: clock, aspect: canvas.width / canvas.height, calm, landed: game.landed, over: screen === 'gameOver',
+		pupX: game.pupX, pupZ: height, lean: feel.lean, pace, chase: game.chase, shake: feel.shake, time: clock, aspect: canvas.width / canvas.height, calm, landed: game.landed, screen, front,
 	});
 	const look = lookOf(level.index, feel.fade);
 	const over = screen === 'gameOver';
+	const proud = over && game.result.score >= 35000;
 	const pup = {
-		x: game.pupX, z: lift, turn, speed: riding ? run.speed : 2.5, pace, hot: riding && run.combo >= MAX_COMBO, clear: riding && roadIsClear(run),
-		loop: over ? (game.result.score >= 30000 ? 'cheer' : 'sorry') : playing ? 'ride' : 'title',
+		x: game.pupX, z: lift, turn, speed: riding ? run.speed : screen === 'title' ? 14 : 2.5, pace, hot: riding && run.combo >= MAX_COMBO, clear: riding && !front && roadIsClear(run), front,
+		loop: over ? (proud ? 'cheer' : 'sorry') : playing ? (feel.front > 0.4 ? 'gloat' : 'ride') : 'title',
 	};
 	stage.move.step(dt, pup);
-	fillSprites(look, pace, distance, playing);
+	const fleeing = screen === 'title' || (playing && game.fled && game.chase < 1);
+	fillSprites(look, pace, distance, playing, fleeing);
 	// In its last second the light stutters.
 	if (feel.turbo > 0.02) drawComet(stage.sprites, game.pupX, height, feel.turbo * (run.turbo < 1 && Math.sin(clock * 40) > 0 ? 0.35 : 1), clock);
-	lightBoard(game.sparks, stage.sprites, stage.move.board, { run, riding, pace, lean: feel.lean, boost: feel.boost, time: clock, dt, calm });
-	const [fx, fy] = camera.project([0, 70, 1.4], bend);
+	lightBoard(game.sparks, stage.sprites, stage.move.board, { run, riding, pace, lean: feel.lean, boost: feel.boost, time: clock, dt, calm, way: front > 0.5 ? -1 : 1 });
+	const [fx, fy] = camera.project([game.pupX * front, 70 * (1 - front) ** 3, 1.4], bend);
 	stage.draw({
 		view: eye, bend, run, time: clock, dt, distance, index: level.index, fade: feel.fade, sprint: playing && level.sprint, playing,
-		width: canvas.width, height: canvas.height, quality: game.quality, hits: game.hits, gates: playing ? game.gates : [],
+		width: canvas.width, height: canvas.height, quality: game.quality, hits: game.hits, gates: screen === 'title' ? [] : game.gates,
 		pup, boardColor: boardColor(riding ? run : null, clock), turbo: feel.turbo,
-		pupShown: !(playing && run.safe > 0 && run.stun <= 0 && Math.sin(clock * 34) > 0.45),
-		pupFlash: playing ? Math.max(0, run.stun - 0.35) * 3 : 0, wind: [0, -0.25 - pace * 0.9, 0], shells: Math.round((game.chase < 0.5 ? 22 : 12) * (game.quality < 0.7 ? 0.5 : 1)),
-		boxes: playing ? run.boxes : over ? 0 : 3, looseBoxes: looseBoxes(game.sparks),
+		// Red when hit; then a cold shimmer as long as nothing can hurt him.
+		pupFlash: !playing ? 0 : run.stun > 0.35 ? (run.stun - 0.35) * 3 : run.safe > 0 && Math.sin(clock * 34) > 0 ? -0.45 : 0,
+		wind: [0, -0.25 - pace * 0.9, 0], shells: Math.round((game.chase < 0.5 ? 22 : 12) * (game.quality < 0.7 ? 0.5 : 1)),
+		boxes: playing ? run.boxes : over && !proud ? 0 : 5, looseBoxes: over ? partyBoxes(proud) : screen === 'title' ? [thrownBox()] : looseBoxes(game.sparks), chaser: fleeing ? [smooth(game.chase), calm] : null,
 		keyLight: 1.3 - game.chase * 0.2, moon: game.chase > 0.5 ? [0.0, 1, 0.155] : [0.155, 1, 0.255], moonSize: game.chase > 0.5 ? 0.15 : 0.2, rain: !calm,
-		focus: [fx, 1 - fy], rush: calm ? 0 : pace, bright: playing ? 0.95 : 1.06, dim: over ? 1 - 0.25 * Math.min(1, game.endedFor * 2) : 1,
+		hand, focus: [fx, 1 - fy], rush: calm ? 0 : pace * (1 - front * 0.65), bright: playing ? 0.95 : 1.06, dim: over ? 1 - 0.25 * Math.min(1, game.endedFor * 2) : 1,
 		flash: scaled(over ? [1, 0.9, 1] : [1, 0.16, 0.26], feel.flash * 0.2),
 	});
 
@@ -268,9 +283,9 @@ function render(dt) {
 	if (screen === 'title') drawTitleScreen(ctx, view, clock, game.best);
 	else if (playing) {
 		drawWords(ctx, game.sparks, (at) => {
-			const [x, y] = camera.project(view.wide ? [game.pupX + 2.5, 0, at[2] - 1] : [game.pupX, -2, at[2] - 2.9], bend);
-			return [Math.max(180, Math.min(view.w - (view.wide ? 190 : 150), x * view.w)), Math.max(view.wide ? 215 : 150, y * view.h)];
-		}, view.wide ? 1 : 0.68);
+			const [x, y] = camera.project(view.wide ? [game.pupX + 2.5, 0, at[2] - 1.75] : [game.pupX, -2, at[2] - 2.9], bend);
+			return [x * view.w, Math.max(view.wide ? 215 : 150, Math.min(view.h - 210, y * view.h))];
+		}, view.wide ? 1 : 0.68, view.w);
 		drawGameplayHud(ctx, view, run, feel);
 		if (game.banner) drawBanner(ctx, view, game.banner);
 	} else drawGameOverScreen(ctx, view, run, game.result, game.endedFor, clock);
@@ -287,7 +302,7 @@ const roadIsClear = (run) => !run.things.some((thing) => {
 	return thing.length !== undefined && (thing.wide || thing.lane === run.lane) && ahead > -1 && ahead < run.speed * 1.1;
 });
 
-function fillSprites(look, pace, distance, playing) {
+function fillSprites(look, pace, distance, playing, fleeing) {
 	const { sprites } = stage;
 	sprites.clear();
 	for (const bit of game.sparks.bits) {
@@ -295,12 +310,25 @@ function fillSprites(look, pace, distance, playing) {
 		sprites.loose([bit.x, bit.y, bit.z, bit.size], [bit.vx * bit.streak, bit.vy * bit.streak, bit.vz * bit.streak, bit.kind], bit.color, bit.power * left * (bit.kind === RING ? left : 1));
 	}
 	for (const thing of playing ? game.run.things : []) {
-		const y = thing.at - distance;
+		const y = thing.at - game.run.distance;
+		if (thing.kind === 'window' && !thing.done) aimAt(sprites, thing, y);
 		if (thing.length !== undefined && !thing.wide && !thing.done && y > 4 && y < 60) paintSign(sprites, thing, y - 3.4);
 		if (!thing.rush || thing.taken) continue;
 		const strong = Math.min(1, Math.max(0, (y - 1) / 14)) * (0.8 + 0.2 * Math.sin(game.clock * 9));
 		sprites.loose([thing.lane * LANE_WIDTH, y, 0.2, 0.3], [0, 0, 7, STREAK], RUSH, strong * 2.6);
 		sprites.loose([thing.lane * LANE_WIDTH, y, 0.2, 0.08], [0, 0, 7, STREAK], [0.7, 0.9, 1], strong * 1.6);
+	}
+	const prey = playing && nextToSmash(game.run);
+	if (prey) {
+		const y = prey.at - game.run.distance;
+		const beat = 0.5 + 0.5 * Math.sin(game.clock * 16);
+		for (const size of [1.5 + beat * 0.25, 1.95 + beat * 0.45]) sprites.loose([prey.lane * LANE_WIDTH, y - 0.6, 1.3, size], [0, 0, 0, RING], RUSH, 3.2 * Math.min(1, (60 - y) / 12));
+	}
+	for (const flight of playing ? game.run.flights : []) {
+		for (let i = 0; i < 6; i++) {
+			const [a, b] = [i, i + 1].map((n) => flightAt(flight, game.run, hand(flight.side), n * 0.022));
+			sprites.loose([...b, 0.13 - i * 0.017], [...a.map((v, k) => v - b[k]), STREAK], SNACK, 3.4 - i * 0.5);
+		}
 	}
 	if (calm) return;
 	if (playing && pace > 0.05) {
@@ -310,7 +338,16 @@ function fillSprites(look, pace, distance, playing) {
 			sprites.loose([side * (3.9 + hash(i, 3) * 2.2), y, 0.3 + hash(i, 4) * 4.6, 0.012], [0, 1.2 + pace * 4, 0, STREAK], i % 3 ? [0.8, 0.9, 1] : look.edges[side > 0 ? 1 : 0], pace * 0.9);
 		}
 	}
-	if (!playing) drawArrival(sprites);
+	if (fleeing) {
+		drawFlight(sprites);
+		drawSweat(sprites);
+		const thrown = thrownBox().at;
+		for (let i = 0; i < 9; i++) {
+			const point = (t) => stage.move.hand(-1).map((v, k) => v + (thrown[k] + (k > 1 ? 0.3 : 0) - v) * t + (k > 1 ? 0.5 * t * (1 - t) : 0));
+			const [a, b] = [point(i / 9), point((i + 1) / 9)];
+			sprites.loose([...b, 0.02 + i * 0.008], [...a.map((v, k) => v - b[k]), STREAK], SNACK, (0.4 + i * 0.16) * (1 - Math.min(1, game.chase * 4)));
+		}
+	} else if (!playing) drawArrival(sprites);
 	const slant = playing ? game.run.speed * 0.012 : 0.02;
 	for (let i = 0; i < 170; i++) {
 		const fall = wrap(hash(i, 7) * 9 - game.clock * (9 + hash(i, 8) * 3), 9);
@@ -319,8 +356,46 @@ function fillSprites(look, pace, distance, playing) {
 	}
 }
 
+/** The end of a shift: it rains snacks, or they lie all over the road. Left and right of him, never behind his legs. */
+const partyBoxes = (proud) => Array.from({ length: 26 }, (_, i) => {
+	const [side, y] = [hash(i, 31) * 2 - 1, 1.5 + hash(i, 32) * 4.4];
+	return {
+		at: [y * 0.157 + Math.sign(side) * (0.62 + y * 0.16) + side * 2.9, y, proud ? wrap(hash(i, 33) * 5 - game.clock * 0.9, 5) : 0.12], size: 0.46, heat: 1.3,
+		turn: turnTimes(turnAbout([0, 0, 1], i), turnAbout([1, 0, 0], proud ? game.clock * 2 + i : 1.5 + hash(i, 34) * 0.3)),
+	};
+});
+/** Business goes on: one box is on its way to the owl. */
+const thrownBox = () => ({
+	at: [0.96 + Math.sin(game.clock * 1.3) * 0.05, 0.1, 1.60 + Math.sin(game.clock * 2.1) * 0.09], size: 0.48, heat: 1.4,
+	turn: turnTimes(turnAbout([0, 0, 1], 0.5 + Math.sin(game.clock) * 0.4), turnAbout([1, 0, 0], 0.5 + Math.sin(game.clock * 1.7) * 0.35)),
+});
 
-/** Behind the title: the way he came, still glowing. */
+/** The chase on the title: light torn past them both, and sparks off the road under the truck. */
+function drawFlight(sprites) {
+	const on = 1 - smooth(game.chase);
+	for (let i = 0; i < 60; i++) {
+		const side = i & 1 ? 1 : -1;
+		const y = 40 - wrap(hash(i, 41) * 44 + game.clock * (16 + hash(i, 42) * 12), 44);
+		sprites.loose([side * (1.9 + hash(i, 43) * 2.6), y, 0.15 + hash(i, 44) * 3.6, 0.012], [0, 1.6 + hash(i, 45) * 2, 0, STREAK], i % 3 ? [1, 0.45, 0.6] : BOARD, 1.5 * on);
+	}
+	for (let i = 0; i < 26; i++) {
+		const side = i & 1 ? 1 : -1;
+		const t = wrap(game.clock * (1.5 + hash(i, 51)) + hash(i, 52), 1);
+		sprites.loose([0.42 + side * (1 + t * (0.5 + hash(i, 53))), 3.4 - t * 1.6, 0.1 + t * (1 - t) * (1.2 + hash(i, 54) * 2.4), 0.022], [side * 0.12, -0.2, 0.15 * (1 - 2 * t), STREAK], [1, 0.7, 0.35], 7 * (1 - t) * on);
+	}
+}
+
+/** Cold sweat, flying off his head. */
+function drawSweat(sprites) {
+	const on = 1 - Math.min(1, game.chase * 4);
+	for (let i = 0; i < 8; i++) {
+		const t = wrap(game.clock * 1.3 + hash(i, 61), 1);
+		const way = (i & 1 ? 1 : -1) * (0.55 + hash(i, 62) * 0.5);
+		sprites.loose([way * (0.55 + t * 0.55), -0.25, 1.95 + t * (0.9 - t) + hash(i, 63) * 0.25, 0.034 * (1 - t * 0.5)], [way * 0.10, 0, 0.11 * (0.9 - 2 * t), STREAK], [0.45, 0.85, 1], 2.6 * Math.min(1, (1 - t) * 3) * on);
+	}
+}
+
+/** Behind the last screen: the way he came, still glowing. */
 function drawArrival(sprites) {
 	const on = 1 - smooth(game.chase);
 	for (const [color, high, wide] of [[BOARD, 0.24, 0.62], [linear('#ff3fb4'), 0.44, 0.86], [SNACK, 0.64, 1.1]]) {
@@ -336,6 +411,20 @@ function drawArrival(sprites) {
 /** On the road before a hazard: over, under or round? */
 const SIGNS = { jump: 4, slide: 5, round: 6 };
 const paintSign = (sprites, { way = 'round', lane }, y) => sprites.loose([lane * LANE_WIDTH, y, 0.03, 0.8], [0, 0, 0, SIGNS[way]], game.run.turbo > 0 ? RUSH : DANGER, 4 * Math.min(1, (60 - y) / 20));
+
+/** Where a snack leaves him: his paw on that side, or the bag while a turbo has him turned round. */
+const hand = (side) => (game.run.turbo > 0 ? stage.move.bag.slot(4) : stage.move.hand(side));
+
+/** A ring closes in on the window, arrows lie on the road: when both are there, throw. */
+function aimAt(sprites, { side }, y) {
+	const { run } = game;
+	const late = y / run.speed - AIM;
+	if (run.boxes === 0 || run.turbo > 0 || late > 1.3) return;
+	const now = Math.abs(late) < 0.075;
+	const strong = Math.min(1, (1.3 - late) * 3);
+	sprites.loose([side * KERB, y - 0.2, 1.78, 0.86 + Math.max(0, late) * 2.6], [0, 0, 0, RING], now ? [1, 1, 1] : DOOR, strong * (now ? 4.5 : 2.4));
+	if (late > -0.1) sprites.loose([side * LANE_WIDTH, late * run.speed, 0.03, 0.95], [0, 0, 0, side < 0 ? 7 : 8], DOOR, strong * 3.6);
+}
 
 /** Virtual units for words and numbers: 800 high on a wide screen, 520 wide on an upright phone. */
 function fitPage() {
@@ -359,8 +448,8 @@ function advance(dt) {
 }
 
 /**
- * A slower machine gets a smaller 3D picture, not fewer frames; the words stay sharp. If the smallest is no
- * faster, the screen itself is slow (a phone saving power), and the full picture comes back.
+ * A slower machine gets a smaller 3D picture, not fewer frames. If the smallest is no faster, the screen
+ * itself is slow (a phone saving power), and the full picture comes back.
  */
 function keepPace(gap) {
 	const { gaps } = game;
@@ -382,7 +471,7 @@ function keepPace(gap) {
 function holdOn() {
 	if (game.screen !== 'playing' || game.countdown > 0) return;
 	game.countdown = 1.2;
-	game.banner = { text: 'READY?', small: 'HERE WE GO AGAIN', color: '#37e6ff', age: 0, life: 1.1 };
+	game.banner = { text: 'READY?', color: '#37e6ff', age: 0, life: 1.1 };
 }
 
 window.addEventListener('resize', fitPage);
@@ -390,6 +479,7 @@ document.addEventListener('visibilitychange', () => {
 	game.hidden = document.hidden;
 	if (document.hidden) sound.rest();
 	else {
+		last = performance.now(); // what happened meanwhile is not made up for
 		if (game.screen !== 'title') sound.wake();
 		holdOn();
 	}
@@ -400,11 +490,14 @@ let last = performance.now();
 let byHand = false;
 function frame(now) {
 	if (byHand) return;
-	const gap = now - last;
+	const gap = Math.max(0, now - last);
 	last = now;
 	if (!game.hidden && !game.paused) {
 		keepPace(gap);
-		advance(Math.min(0.05, gap / 1000));
+		// Sixty seconds are sixty seconds on a slow machine too.
+		const dt = Math.min(0.25, gap / 1000);
+		for (let late = dt - 0.05; late > 0; late -= 0.05) update(Math.min(0.05, late));
+		advance(Math.min(0.05, dt));
 	}
 	requestAnimationFrame(frame);
 }

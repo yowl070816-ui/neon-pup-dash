@@ -1,14 +1,15 @@
 // Draws the 3D street: shadows, road light, mirror world, scene, lens.
-import { drawInstances, drawInto, dropTarget, loadArrays, loadPicture, makeMesh, makeProgram, makeTarget, use } from './gl.js';
+import { drawInstances, drawInto, dropTarget, loadArrays, loadPicture, lookAt, makeMesh, makeProgram, makeTarget, orthographic, plus, times, turnAbout, turned, turnTimes, unit, use } from './gl.js';
 import { createPupMoves } from './pupMoves.js';
-import { Instances, SHOP_KINDS, STANDING, createStreet } from './street.js';
+import { SHOP_KINDS } from './dodgeThrowSmash.js';
+import { Instances, STANDING, createStreet } from './street.js';
 import { RUSH, SLOT_COLORS, lookOf, scaled } from './palette.js';
-import { lookAt, orthographic, plus, times, turnAbout, turnTimes, turned, unit } from './matrix.js';
 import * as glsl from './shaders.js';
 
 const KEY_FROM = unit([-0.42, -0.62, 0.86]);
 const BOX_SIZE = 0.46;
-const BOX_STEP = 0.262;
+/** Seconds a snack takes from the road over his head into the bag. */
+const FLIGHT = 0.3;
 
 export async function createStage(canvas, onProgress = () => {}) {
 	const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
@@ -59,7 +60,7 @@ export async function createStage(canvas, onProgress = () => {}) {
 	const sprites = new Instances(256);
 	const shadow = makeTarget(gl, 1024, 2048, { format: 'depth' });
 	const streetLight = makeTarget(gl, 128, 1024, { mips: true });
-	const stack = Array.from({ length: 5 }, () => ({ at: null, speed: [0, 0, 0] }));
+	const snacks = Array.from({ length: 5 }, () => ({ from: null, age: 0, off: [0, 0, 0], speed: [0, 0, 0], was: null }));
 	let size = null;
 
 	function fit(width, height, quality) {
@@ -112,14 +113,14 @@ export async function createStage(canvas, onProgress = () => {}) {
 	}
 
 	function drawWorld(scene, common, mirrored) {
-		const { pupShown, playing } = scene;
+		const { playing } = scene;
 		gl.enable(gl.DEPTH_TEST);
 		gl.enable(gl.CULL_FACE);
 		gl.frontFace(mirrored ? gl.CW : gl.CCW);
 		const values = { ...common, uMirror: mirrored ? -1 : 1 };
-		if (pupShown) drawPup({ ...values, uRim: common.uRimColor, uFlash: scene.pupFlash, uWind: scene.wind }, programs.pup, mirrored ? 0 : scene.shells);
+		drawPup({ ...values, uRim: common.uRimColor, uFlash: scene.pupFlash, uWind: scene.wind }, programs.pup, mirrored ? 0 : scene.shells);
 		use(gl, programs.thing, values, { uIsShop: 0, uColor: propsColor, uBaked: propsLight, uSlots: SLOTS, uGlow: 1 });
-		drawProps(playing ? [...STANDING, 'lanterns', 'airship', ...GATES] : ['box', 'lanterns', 'airship'], programs.thing);
+		drawProps(playing ? [...STANDING, 'lanterns', 'airship', ...GATES] : ['box', 'truck', 'owl', 'lanterns', 'airship', ...GATES], programs.thing);
 		use(gl, programs.thing, { uIsShop: 1 });
 		shops.forEach((shop, i) => {
 			use(gl, programs.thing, { uColor: shop.color, uBaked: shop.light });
@@ -153,34 +154,40 @@ export async function createStage(canvas, onProgress = () => {}) {
 		gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
 	}
 
-	function sway(dt, count) {
-		const { at, turn, shown } = move.tray;
-		const up = turned(turn, [0, 0, 1]);
+	/** The snacks he carries: over his head into the bag, where they rattle and hop. */
+	function pack(dt, count, playing) {
+		const { slot, turn, back, snack } = move.bag;
 		const out = [];
-		let below = plus(at, up, 0.03);
-		for (let i = 0; i < stack.length; i++) {
-			const box = stack[i];
-			const target = i ? plus(below, up, BOX_STEP) : below;
-			if (!box.at || i >= count) {
-				box.at = [...target];
-				box.speed = [0, 0, 0];
+		for (let i = 0; i < snacks.length; i++) {
+			const box = snacks[i];
+			if (i >= count) {
+				box.from = box.was = null;
+				continue;
 			}
-			const steps = Math.max(1, Math.ceil(dt / 0.008));
-			for (let n = 0; n < steps && i > 0; n++) {
-				for (let a = 0; a < 3; a++) {
-					box.speed[a] += ((target[a] - box.at[a]) * 620 - box.speed[a] * 22) * (dt / steps);
-					box.at[a] += box.speed[a] * (dt / steps);
+			const target = slot(i);
+			if (!box.from) Object.assign(box, { from: plus(move.board.at, [0, 1, 1.15]), age: playing ? 0 : FLIGHT, off: [0, 0, 0], speed: [0, 0, 0] });
+			box.age += dt;
+			const way = Math.min(1, box.age / FLIGHT);
+			// It stays behind when the bag moves, the higher it lies the more.
+			const loose = 0.012 + 0.012 * i;
+			for (let a = 0; a < 3; a++) {
+				if (box.was && way === 1) box.off[a] -= (target[a] - box.was[a]) * (a > 1 ? 0.5 : 0.3);
+				for (let n = 0, steps = Math.max(1, Math.ceil(dt / 0.008)); n < steps; n++) {
+					box.speed[a] -= (box.off[a] * 520 + box.speed[a] * 20) * (dt / steps);
+					box.off[a] += box.speed[a] * (dt / steps);
 				}
+				box.off[a] = Math.max(a > 1 ? -0.004 : -loose, Math.min(a > 1 ? loose * 1.6 : loose, box.off[a]));
 			}
-			// The stack never strings out across his head.
-			const off = plus(box.at, target, -1);
-			box.at = plus(target, off, i && Math.min(1, 0.09 / (Math.hypot(...off) + 1e-6)));
-			if (i < count && shown) {
-				const tilt = i ? [box.at[0] - below[0], box.at[1] - below[1]] : [0, 0];
-				const lean = turnTimes(turnAbout([0, 1, 0], tilt[0] * 2.4), turnAbout([1, 0, 0], -tilt[1] * 2.4));
-				out.push({ at: box.at, turn: turnTimes(lean, turnTimes(turn, turnAbout([0, 0, 1], i * 0.5))), size: BOX_SIZE * (1 - i * 0.02) });
-			}
-			below = box.at;
+			box.was = target;
+			let at = plus(target, box.off);
+			if (i > 1) at = plus(at, back, Math.max(0, move.inHead(plus(at, turned(turn, [0, 0, 0.1])), 0.12)));
+			let lean = turnTimes(turn, turnAbout([0, 0, 1], [0.06, -0.09, -0.12, 0.08, 0.5][i]));
+			if (way < 1) {
+				const over = plus(box.from, plus(at, box.from, -1), way);
+				at = [over[0], over[1], over[2] + 4.6 * way * (1 - way)];
+				lean = turnTimes(lean, turnAbout([1, 0, 0], (1 - way) * 5));
+			} else if (box.age - dt < FLIGHT) box.speed[2] = 0.9;
+			out.push({ at, turn: lean, size: BOX_SIZE + (snack - BOX_SIZE) * way });
 		}
 		return out;
 	}
@@ -192,12 +199,13 @@ export async function createStage(canvas, onProgress = () => {}) {
 			const { view, bend, run, time, dt, distance, index, fade, sprint, width, height, quality } = scene;
 			fit(width, height, quality);
 			const look = lookOf(index, fade);
-			street.lay({ look, distance, time, sprint, airship: true, gates: scene.gates });
-			if (scene.playing) street.layRun(run, time, scene.hits);
-			street.layBoxes([...sway(dt, scene.boxes), ...scene.looseBoxes]);
+			street.lay({ look, distance, time, sprint, gates: scene.gates });
+			if (scene.playing) street.layRun(run, time, scene.hits, scene.hand);
+			if (scene.chaser) street.layChaser(time, ...scene.chaser);
+			street.layBoxes([...pack(dt, scene.boxes, scene.playing), ...scene.looseBoxes]);
 			const { at: boardAt } = move.board;
 			if (scene.turbo > 0.02) street.glowOnRoad(boardAt[0], 1.5, 4, 7, RUSH, scene.turbo * 2.4);
-			if (scene.pupShown) street.glowOnRoad(boardAt[0], boardAt[1], 1.5 + boardAt[2] * 0.4, 1.9 + boardAt[2] * 0.4, scene.boardColor, 1.5 / (1 + Math.max(0, boardAt[2]) * 1.4));
+			street.glowOnRoad(boardAt[0], boardAt[1], 1.5 + boardAt[2] * 0.4, 1.9 + boardAt[2] * 0.4, scene.boardColor, 1.5 / (1 + Math.max(0, boardAt[2]) * 1.4));
 
 			const shadowView = times(orthographic(6.5, 14, 0, 60), lookAt([KEY_FROM[0] * 30, 8 + KEY_FROM[1] * 30, KEY_FROM[2] * 30], [0, 8, 0], 0, [0, 1, 0]));
 			const common = {
@@ -216,9 +224,9 @@ export async function createStage(canvas, onProgress = () => {}) {
 			drawInto(gl, shadow);
 			gl.clear(gl.DEPTH_BUFFER_BIT);
 			const dark = { uView: shadowView, uBend: [0, 0], uMirror: 1, uEye: view.eye };
-			if (scene.pupShown) drawPup(dark, programs.pupShadow, 0);
+			drawPup(dark, programs.pupShadow, 0);
 			use(gl, programs.thingShadow, dark);
-			drawProps(scene.playing ? STANDING : ['box'], programs.thingShadow);
+			drawProps(scene.playing ? STANDING : ['box', 'truck'], programs.thingShadow);
 
 			gl.disable(gl.DEPTH_TEST);
 			gl.enable(gl.BLEND);
@@ -291,7 +299,7 @@ function bigFirst({ position, look, index }) {
 }
 
 const REACH = { truck: 0.95, cart: 0.95, beam: 9, boom: 9, post: 9 };
-const GATES = ['gate', 'name0', 'name1', 'name2', 'name3', 'name4'];
+const GATES = ['gate', 'name0', 'name1', 'name2', 'name3', 'name4', 'name5'];
 const SLOTS = new Float32Array(SLOT_COLORS.flat());
 
 function roadShape() {

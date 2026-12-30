@@ -1,9 +1,8 @@
 // The board's own light: jets, ribbons and sparks. The hotter the combo, the wilder.
-import { MAX_COMBO } from './run.js';
+import { MAX_COMBO, hash } from './dodgeThrowSmash.js';
 import { BOARD, RUSH, SNACK } from './palette.js';
-import { plus, turned } from './matrix.js';
+import { plus, turned } from './gl.js';
 import { PUFF, SPARK, STREAK, add, ring } from './sparks.js';
-import { hash } from './street.js';
 
 const WHITE = [1, 0.95, 0.9];
 const JETS = [[-0.13, -0.6, 0.02], [0.13, -0.6, 0.02]];
@@ -24,15 +23,15 @@ export function shock(sparks, x, color, power) {
 }
 
 /** boost: 1 just after a launch, fading. */
-export function lightBoard(sparks, sprites, { at, turn }, { run, riding, pace, lean, boost, time, dt, calm }) {
-	const on = (point) => plus(at, turned(turn, point));
+export function lightBoard(sparks, sprites, { at, turn }, { run, riding, pace, lean, boost, time, dt, calm, way }) {
+	const on = ([x, y, z]) => plus(at, turned(turn, [x, y * way, z]));
 	const color = boardColor(riding ? run : null, time);
 	const wild = riding && run.combo >= MAX_COMBO;
 
 	const long = 0.3 + pace * 0.65 + boost * 1.3;
 	JETS.forEach((jet, i) => {
 		const flicker = calm ? 1 : 0.8 + 0.2 * Math.sin(time * 71 + i * 2) + 0.12 * Math.sin(time * 113 + i);
-		const flame = turned(turn, [0, -long * flicker, -0.1]);
+		const flame = turned(turn, [0, -long * flicker * way, -0.1]);
 		sprites.loose([...on(jet), 0.1 + boost * 0.07], [...flame, STREAK], color, 2.6 * flicker);
 		sprites.loose([...on(jet), 0.04 + boost * 0.03], [...flame.map((v) => v * 0.6), STREAK], WHITE, 3 * flicker);
 		sprites.loose([...on(jet), 0.2], [0, 0, 0, SPARK], color, 1.6);

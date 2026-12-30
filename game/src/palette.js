@@ -1,6 +1,6 @@
 // The light of each district, in linear colour.
 
-// One family of colours each: red, gold and green belong to hazards, snacks and doors.
+// One family of colours each: red, gold and green belong to hazards, snacks and the owls' windows.
 const LOOKS = [
 	{ // Lantern Row: indigo night
 		top: '#0a0630', middle: '#381f8c', low: '#a04fc0', haze: '#6646bc', ambient: '#5a50ac', key: '#ffe8d0', edges: ['#7a6cff', '#5a8cff'],
