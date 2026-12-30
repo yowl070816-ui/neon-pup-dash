@@ -44,13 +44,13 @@ BONES = [
 for side, s in (('L', -1), ('R', 1)):
     BONES += [
         (f'clav{side}', 'chest', (s * 0.05, 0, 0.955), (s * 0.232, 0, 0.95)),  # a raised arm takes its shoulder along
-        (f'arm{side}1', f'clav{side}', (s * 0.232, 0, 0.95), (s * 0.363, 0, 0.788)),  # short: his fingers end halfway down the thigh, as anyone's do
-        (f'arm{side}2', f'arm{side}1', (s * 0.363, 0, 0.788), (s * 0.491, 0, 0.644)),
-        (f'hand{side}', f'arm{side}2', (s * 0.491, 0, 0.644), (s * 0.591, 0, 0.534)),
-        (f'index{side}', f'hand{side}', (s * 0.5394, 0.038, 0.5907), (s * 0.573, 0.056, 0.554)),
-        (f'middle{side}', f'hand{side}', (s * 0.5394, 0, 0.5907), (s * 0.584, 0, 0.542)),
-        (f'ring{side}', f'hand{side}', (s * 0.5394, -0.038, 0.5907), (s * 0.573, -0.056, 0.554)),
-        (f'thumb{side}', f'hand{side}', (s * 0.5152, 0.050, 0.6174), (s * 0.545, 0.106, 0.585)),
+        (f'arm{side}1', f'clav{side}', (s * 0.232, 0, 0.95), (s * 0.340, 0, 0.816)),  # short and stout, like his legs: hanging, his fingers end at his hips
+        (f'arm{side}2', f'arm{side}1', (s * 0.340, 0, 0.816), (s * 0.443, 0, 0.700)),
+        (f'hand{side}', f'arm{side}2', (s * 0.443, 0, 0.700), (s * 0.543, 0, 0.590)),
+        (f'index{side}', f'hand{side}', (s * 0.4914, 0.038, 0.6467), (s * 0.525, 0.056, 0.610)),
+        (f'middle{side}', f'hand{side}', (s * 0.4914, 0, 0.6467), (s * 0.536, 0, 0.598)),
+        (f'ring{side}', f'hand{side}', (s * 0.4914, -0.038, 0.6467), (s * 0.525, -0.056, 0.610)),
+        (f'thumb{side}', f'hand{side}', (s * 0.4672, 0.050, 0.6734), (s * 0.497, 0.106, 0.641)),
         (f'leg{side}1', 'hips', (s * 0.125, 0, 0.56), (s * 0.15, 0.03, 0.34)),
         (f'leg{side}2', f'leg{side}1', (s * 0.15, 0.03, 0.34), (s * 0.165, -0.01, 0.12)),
         (f'foot{side}', f'leg{side}2', (s * 0.165, -0.01, 0.12), (s * 0.165, 0.16, 0.04)),
@@ -286,12 +286,12 @@ def sleeve(side):
     def field(p):
         t, count = chambers(p, side)
         swell = quilt(count, 0.0, 1.0) * 0.85 * (0.7 + 0.5 * noise(p, 9, 32)) * smoothstep(1.95, 1.75, t) - 0.005 * smoothstep(1.8, 1.5, t)
-        d = chain(p, [a - (b - a) * 0.06, b, c], [0.104, 0.079, 0.070], 0.03) - swell * (1 - 0.8 * elbow_patch(p, side))
-        d = smooth_union(d, ellipsoid(p, b + vec(0, -0.040, 0), (0.046, 0.050, 0.046)), 0.02)  # the point of the elbow
+        d = chain(p, [a - (b - a) * 0.06, b, c], [0.106, 0.088, 0.080], 0.03) - swell * (1 - 0.8 * elbow_patch(p, side))
+        d = smooth_union(d, ellipsoid(p, b + vec(0, -0.047, 0), (0.048, 0.052, 0.048)), 0.02)  # the point of the elbow
         cuff_at = c - (c - b) * 0.06
         axis = (c - b) / np.linalg.norm(c - b)
         d = np.maximum(d, (p - c) @ axis)
-        return smooth_union(d, torus(p, cuff_at, axis, 0.052, 0.024), 0.008)
+        return smooth_union(d, torus(p, cuff_at, axis, 0.058, 0.026), 0.008)
     return field
 
 
@@ -1003,8 +1003,8 @@ def build_parts():
             return (min(s * a, s * b), max(s * a, s * b))
         x0, x1 = reach(0.10, 0.60)
         parts.append((f'sleeve{side}', sleeve(side), (x0, -0.14, 0.53), (x1, 0.14, 1.08), 0.010, 2600, paint_sleeve(side), chained([f'clav{side}', f'arm{side}1', f'arm{side}2'], (0.05, 0.036)), 1.3))
-        x0, x1 = reach(0.39, 0.69)
-        parts.append((f'paw{side}', paw(side), (x0, -0.15, 0.42), (x1, 0.17, 0.755), 0.0080, 2300, paint_paw(side), paw_weights(side), 1.2))
+        x0, x1 = reach(0.34, 0.65)
+        parts.append((f'paw{side}', paw(side), (x0, -0.15, 0.47), (x1, 0.17, 0.815), 0.0080, 2300, paint_paw(side), paw_weights(side), 1.2))
         x0, x1 = reach(0.05, 0.26)
         parts.append((f'shin{side}', shin(side), (x0, -0.12, 0.05), (x1, 0.14, 0.45), 0.010, 1300, paint_shin, chained([f'leg{side}2', f'foot{side}'], 0.03), 0.9))
         parts.append((f'shoe{side}', shoe(side), (x0, -0.16, -0.02), (x1 + 0.02, 0.27, 0.27), 0.0075, 3000, paint_shoe(side), shoe_weights(side), 1.3))

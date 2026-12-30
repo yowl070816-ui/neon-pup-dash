@@ -2,7 +2,7 @@
 //   --out <dir>          where to write (default: screenshots/)
 //   --shots <a,b,...>    "title", "over" (or "over3.1": that long after the end), or seconds into the run, e.g. title,12.5,over
 //   --size <WxH>         default 1280x800
-//   --seed <n>           the street to ride (default 519)
+//   --seed <n>           the street to ride (default 715)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,9 +14,9 @@ const MAX_BYTES = 256 * 1024;
 const { values: options } = parseArgs({
   options: {
     out: { type: 'string', default: join(import.meta.dirname, '..', 'screenshots') },
-    shots: { type: 'string', default: 'title,42.98,over2' },
+    shots: { type: 'string', default: 'title,43.15,over2' },
     size: { type: 'string', default: '1280x800' },
-    seed: { type: 'string', default: '519' },
+    seed: { type: 'string', default: '715' },
   },
 });
 const [width, height] = options.size.split('x').map(Number);

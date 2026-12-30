@@ -37,8 +37,8 @@ export async function createStage(canvas, onProgress = () => {}) {
 	const picture = (name, options) => fetchOne(loadPicture(gl, `art/${name}.webp`, { largest: small ? 1024 : 2048, ...options }));
 	const arrays = (name) => fetchOne(loadArrays(`art/${name}.bin`));
 	const flat = { srgb: false };
-	const [pup, moves, props, propsColor, propsLight, skin, surface, relief, roadColor, roadRelief, ...shopParts] = await Promise.all([
-		arrays('pup'), arrays('moves'), arrays('props'), picture('props'), picture('props-light', flat),
+	const [pup, moves, props, propsColor, propsLight, stalls, stallsColor, stallsLight, skin, surface, relief, roadColor, roadRelief, ...shopParts] = await Promise.all([
+		arrays('pup'), arrays('moves'), arrays('props'), picture('props'), picture('props-light', flat), arrays('stalls'), picture('stalls'), picture('stalls-light', flat),
 		picture('pup-skin'), picture('pup-surface', flat), picture('pup-relief', flat),
 		picture('road', { repeat: true }), picture('road-relief', { srgb: false, repeat: true }),
 		...Array.from({ length: SHOP_KINDS }, (_, i) => [arrays(`shop${i}`), picture(`shop${i}`), picture(`shop${i}-light`, flat), picture(`shop${i}-pool`, flat)]).flat(),
@@ -48,7 +48,10 @@ export async function createStage(canvas, onProgress = () => {}) {
 		const parts = bigFirst(mesh.arrays);
 		return { mesh: makeMesh(gl, mesh.arrays, true), parts, color, light, pool };
 	});
-	const propMesh = makeMesh(gl, props.arrays, true);
+	const sheets = [
+		{ things: props.info.things, mesh: makeMesh(gl, props.arrays, true), look: { uColor: propsColor, uBaked: propsLight } },
+		{ things: stalls.info.things, mesh: makeMesh(gl, stalls.arrays, true), look: { uColor: stallsColor, uBaked: stallsLight } },
+	];
 	const pupMesh = makeMesh(gl, pup.arrays);
 	const bare = pup.info.bare;
 	const road = makeMesh(gl, roadShape());
@@ -81,10 +84,21 @@ export async function createStage(canvas, onProgress = () => {}) {
 	}
 
 	function drawProps(kinds, program) {
-		for (const kind of kinds) {
-			use(gl, program, { uReach: REACH[kind] ?? 1.75 });
-			const { first, count } = props.info.things[kind];
-			drawInstances(gl, propMesh, street.things[kind].data, street.things[kind].count, first, count);
+		for (const { things, mesh, look } of sheets) {
+			use(gl, program, look);
+			for (const kind of kinds) {
+				if (!things[kind]) continue;
+				const { data, count } = street.things[kind];
+				let end = count;
+				// Only trim the tail: thrown parts can arrive out of order.
+				if (program === programs.thingShadow) {
+					while (end && data[(end - 1) * 20 + 7] > 56) end--;
+				}
+				if (!end) continue;
+				// Keep playable silhouettes distinct against the pink dawn haze.
+				use(gl, program, { uReach: REACH[kind] ?? 1.75, uFogDepth: STANDING.includes(kind) ? 0.009 : 0.018 });
+				drawInstances(gl, mesh, data, end, things[kind].first, things[kind].count);
+			}
 		}
 	}
 
@@ -118,10 +132,12 @@ export async function createStage(canvas, onProgress = () => {}) {
 		gl.enable(gl.CULL_FACE);
 		gl.frontFace(mirrored ? gl.CW : gl.CCW);
 		const values = { ...common, uMirror: mirrored ? -1 : 1 };
-		drawPup({ ...values, uRim: common.uRimColor, uFlash: scene.pupFlash, uWind: scene.wind }, programs.pup, mirrored ? 0 : scene.shells);
-		use(gl, programs.thing, values, { uIsShop: 0, uColor: propsColor, uBaked: propsLight, uSlots: SLOTS, uGlow: 1 });
-		drawProps(playing ? [...STANDING, 'lanterns', 'airship', ...GATES] : ['box', 'truck', 'owl', 'lanterns', 'airship', ...GATES], programs.thing);
-		use(gl, programs.thing, { uIsShop: 1 });
+		// Seen from behind on a bright street, a cold white edge cuts him out of it.
+		const rim = playing ? plus(common.uRimColor, [2.6, 2.8, 3.2]) : common.uRimColor;
+		drawPup({ ...values, uRim: rim, uFlash: scene.pupFlash, uWind: scene.wind }, programs.pup, mirrored ? 0 : scene.shells);
+		use(gl, programs.thing, values, { uIsShop: 0, uSlots: SLOTS, uGlow: 1 });
+		drawProps([...STANDING, 'lanterns', 'airship', ...GATES], programs.thing);
+		use(gl, programs.thing, { uIsShop: 1, uFogDepth: common.uFogDepth });
 		shops.forEach((shop, i) => {
 			use(gl, programs.thing, { uColor: shop.color, uBaked: shop.light });
 			drawShops(shop, street.shops[i], mirrored, scene.quality);
@@ -202,6 +218,7 @@ export async function createStage(canvas, onProgress = () => {}) {
 			street.lay({ look, distance, time, sprint, gates: scene.gates });
 			if (scene.playing) street.layRun(run, time, scene.hits, scene.hand);
 			if (scene.chaser) street.layChaser(time, ...scene.chaser);
+			if (scene.guests) street.layGuests(time, ...scene.guests);
 			street.layBoxes([...pack(dt, scene.boxes, scene.playing), ...scene.looseBoxes]);
 			const { at: boardAt } = move.board;
 			if (scene.turbo > 0.02) street.glowOnRoad(boardAt[0], 1.5, 4, 7, RUSH, scene.turbo * 2.4);
@@ -226,7 +243,7 @@ export async function createStage(canvas, onProgress = () => {}) {
 			const dark = { uView: shadowView, uBend: [0, 0], uMirror: 1, uEye: view.eye };
 			drawPup(dark, programs.pupShadow, 0);
 			use(gl, programs.thingShadow, dark);
-			drawProps(scene.playing ? STANDING : ['box', 'truck'], programs.thingShadow);
+			drawProps(STANDING, programs.thingShadow);
 
 			gl.disable(gl.DEPTH_TEST);
 			gl.enable(gl.BLEND);
@@ -273,8 +290,15 @@ export async function createStage(canvas, onProgress = () => {}) {
 			}
 			gl.disable(gl.BLEND);
 
+			const onScreen = ([x, y, z]) => {
+				const [across, up, , w] = [0, 1, 2, 3].map((row) => view.matrix[row] * x + view.matrix[4 + row] * y + view.matrix[8 + row] * z + view.matrix[12 + row]);
+				return [across / w / 2 + 0.5, up / w / 2 + 0.5];
+			};
+			const [feet, head] = [0, 1.9].map((up) => onScreen(plus(boardAt, [0, 0, up])));
+			const tall = scene.playing ? Math.abs(head[1] - feet[1]) : 0.001;
 			drawInto(gl, null);
 			full(programs.lens, {
+				uKeep: [(feet[0] + head[0]) / 2, (feet[1] + head[1]) / 2, tall * 0.5 * height / width, tall * 0.62],
 				uPicture: size.clean.texture, uBloom: halves[0].texture, uCenter: scene.focus, uRush: scene.rush, uTime: time % 10, uBright: scene.bright,
 				uTint: scene.flash, uAspect: width / height, uDim: scene.dim,
 			});
@@ -298,7 +322,7 @@ function bigFirst({ position, look, index }) {
 	return { rough: order[0].length * 3, far: (order[0].length + order[1].length) * 3 };
 }
 
-const REACH = { truck: 0.95, cart: 0.95, beam: 9, boom: 9, post: 9 };
+const REACH = { truck: 0.95, cart: 0.95, tentacle: 0.95, beam: 9, boom: 9, post: 9, basket: 4, bun: 4 };
 const GATES = ['gate', 'name0', 'name1', 'name2', 'name3', 'name4', 'name5'];
 const SLOTS = new Float32Array(SLOT_COLORS.flat());
 

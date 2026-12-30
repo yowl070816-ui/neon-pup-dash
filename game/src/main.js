@@ -1,15 +1,15 @@
 // Neon Pup Dash: title -> 60-second run -> game over -> restart. Joins the parts:
 // dodgeThrowSmash.js has the rules, stage.js draws the 3D street, titleHudGameOver.js the words and numbers over it.
-import { AIM, LANE_WIDTH, MAX_COMBO, hash, nextToSmash, scoreOf, startRun, steer, stepRun } from './dodgeThrowSmash.js';
+import { AIM, LANE_WIDTH, MAX_COMBO, bars, hash, nearestLane, nextToSmash, scoreOf, startRun, steer, stepRun } from './dodgeThrowSmash.js';
 import { RUN_SECONDS, difficultyAt } from './risingDifficulty.js';
 import { SCORE_SETTLED, drawBanner, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen } from './titleHudGameOver.js';
 import { createStage } from './stage.js';
 import { listenForMoves } from './input.js';
 import { createCamera } from './camera.js';
-import { KERB, flightAt } from './street.js';
+import { KERB, STALLS, flightAt } from './street.js';
 import { boardColor, boardReacts, lightBoard } from './board.js';
 import { drawComet, igniteTurbo, smashHazard } from './turbo.js';
-import { RING, STREAK, burst, createSparks, drawWords, looseBoxes, ring, say, spill, stepSparks } from './sparks.js';
+import { AIM_FRAME, STREAK, add, addThrowArc, burst, celebrateStall, createSparks, drawWords, looseBoxes, say, spill, stepSparks } from './sparks.js';
 import { loadLetters } from './neonText.js';
 import { createSound } from './sound.js';
 import { BOARD, DANGER, DOOR, RUSH, SNACK, linear, lookOf, scaled } from './palette.js';
@@ -51,7 +51,7 @@ function startGame(seed = Math.floor(Math.random() * 1e9)) {
 	game.screen = 'playing';
 	game.countdown = COUNTDOWN;
 	game.leftover = game.freeze = 0;
-	game.banner = { text: 'READY?', small: 'FEED THE OWLS. MIND THE RED.', color: '#37e6ff', age: 0, life: 0.95 };
+	game.banner = { text: 'READY?', small: 'FEED THE OWLS. MIND THE RED LIGHTS.', color: '#37e6ff', age: 0, life: 0.95 };
 	Object.assign(game.feel, CALM);
 	sound.play('count');
 }
@@ -149,6 +149,7 @@ function update(dt) {
 				raiseGates(run, was);
 				if (GATES_AT.some((at) => was < at - 1.2 && run.time >= at - 1.2)) sound.play('rise');
 				if (run.level.sprint && Math.floor(run.time) !== Math.floor(was)) sound.play('tick');
+				knockAway(run);
 				react(run);
 			}
 			const target = Math.max(-1, Math.min(1, (run.lane * LANE_WIDTH - run.x) / 1.4));
@@ -172,23 +173,38 @@ function react(run) {
 		feel.boost = Math.max(feel.boost, boardReacts(sparks, event, run, game.clock));
 		if (event.type === 'catch') {
 			const color = event.rush ? RUSH : SNACK;
-			burst(sparks, [run.x, 1.2, run.y + 1], event.rush ? 40 : 12, color, event.rush ? 6 : 3.4, { ahead: 6 });
-			ring(sparks, [run.x, 1.2, run.y + 1], color, 0.2, event.rush ? 4 : 1.7);
+			burst(sparks, [run.x, 1.2, run.y + 1], event.rush ? 24 : 9, color, event.rush ? 5.2 : 3.1, { ahead: 6 });
 			if (event.rush) say(sparks, over, `RUSH! +${event.points}`, BLUE, 40);
 			else if (event.spare > 0) say(sparks, over, `FULL BAG +${event.points}`, GOLD, 24, 0.5);
 			feel.scorePop = event.rush ? 1 : 0.6;
 		} else if (event.type === 'deliver') {
-			const at = [event.side * KERB, event.at - run.distance, 1.7];
-			burst(sparks, at, event.perfect ? 44 : 22, DOOR, event.perfect ? 7.5 : 5);
-			burst(sparks, at, event.perfect ? 14 : 6, SNACK, 6);
-			for (const size of event.perfect ? [0.4, 1.1] : [0.4]) ring(sparks, at, DOOR, size, 8);
-			say(sparks, over, `${event.perfect ? 'PERFECT! ' : ''}+${event.points}`, MINT, event.perfect ? 48 : 40, 0.75);
+			const at = [event.side * KERB, event.at - run.distance, 1.72];
+			const stall = STALLS[(event.number ?? 0) % STALLS.length];
+			sound.play('stall', { stall, side: event.side, perfect: event.perfect });
+			// Snapshot the completed parabolic throw ribbon so the connection from paw to window stays clear as it lands.
+			const from = stage ? hand(event.side) : [run.x + event.side * 0.35, 0.2, run.y + 1.2];
+			const to = [event.side * (KERB - 0.1), event.at - run.distance, 1.52];
+			addThrowArc(sparks, Array.from({ length: 10 }, (_, i) => {
+				const t = i / 9;
+				return [0, 1, 2].map((k) => from[k] + (to[k] - from[k]) * t + (k === 2 ? 2.4 * t * (1 - t) : 0));
+			}), event.perfect);
+			burst(sparks, [at[0] - event.side * 0.35, at[1] - 0.3, at[2]], event.perfect ? 16 : 9, DOOR, event.perfect ? 4.4 : 3.4, { bit: { curb: event.side } });
+			celebrateStall(sparks, stall, at, event.side, DOOR, event.perfect);
+			// Off the beat he reads which way to correct the next one.
+			const how = event.perfect ? 'PERFECT! ' : event.off === null ? '' : event.off > 0 ? 'EARLY ' : 'LATE ';
+			say(sparks, over, `${how}+${event.points}`, MINT, event.perfect ? 48 : 40, 0.75);
 			feel.scorePop = feel.comboPop = 1;
 		} else if (event.type === 'crash') {
-			knockAway(run);
-			burst(sparks, chest, 46, DANGER, 7);
-			burst(sparks, chest, 16, [1, 0.9, 0.7], 6);
-			ring(sparks, chest, DANGER, 0.4, 12);
+			burst(sparks, chest, 40, DANGER, 7);
+			burst(sparks, chest, 14, [1, 0.9, 0.7], 6);
+			for (let i = 0; i < 10; i++) {
+				const turn = (i / 10) * Math.PI * 2;
+				add(sparks, {
+					x: chest[0], y: chest[1], z: chest[2] * 0.65,
+					vx: Math.cos(turn) * 7, vy: Math.sin(turn) * 4 - 2, vz: 1.5 + Math.random() * 2.5,
+					color: DANGER, kind: STREAK, size: 0.055, streak: 0.065, drag: 4.5, life: 0.28, power: 4.5,
+				});
+			}
 			spill(sparks, stage?.move.bag.slot(4) ?? chest, event.boxes);
 			say(sparks, over, event.boxes ? 'SPILLED!' : 'OUCH!', RED, 46, 0.95);
 			feel.shake = feel.flash = 1;
@@ -199,7 +215,6 @@ function react(run) {
 			feel.boost = 1;
 			sparks.words = [];
 		} else if (event.type === 'smash') {
-			knockAway(run);
 			smashHazard(sparks, run, event);
 			feel.shake = Math.max(feel.shake, 0.6);
 			feel.scorePop = 1;
@@ -212,7 +227,11 @@ function react(run) {
 		} else if (event.type === 'missed') say(sparks, over, 'HUNGRY OWL! COMBO -1', PALE, 26, 0.8);
 		else if (event.type === 'empty') say(sparks, over, 'BAG IS EMPTY!', PALE, 32, 0.8);
 		else if (event.type === 'close') say(sparks, [run.x, 0, run.y + 2.1], `CLOSE! +${event.points}`, '#ffffff', 34);
-		else if (event.type === 'land') game.landed = true;
+		else if (event.type === 'moves') {
+			say(sparks, over, `${event.many > 2 ? 'TRIPLE' : 'DOUBLE'} MOVE! +${event.points}`, GOLD, event.many > 2 ? 44 : 38, 0.8);
+			burst(sparks, [run.x, 0.4, 1.2], 14 * event.many, SNACK, 5, { ahead: 6 });
+			feel.scorePop = 1;
+		} else if (event.type === 'land') game.landed = true;
 		else if (event.type === 'district') {
 			feel.fade = 0;
 			game.banner = { text: 'SPEED UP!', color: run.level.district.glow, age: 0, life: 1, share: 0.66 };
@@ -272,7 +291,7 @@ function render(dt) {
 		// Red when hit; then a cold shimmer as long as nothing can hurt him.
 		pupFlash: !playing ? 0 : run.stun > 0.35 ? (run.stun - 0.35) * 3 : run.safe > 0 && Math.sin(clock * 34) > 0 ? -0.45 : 0,
 		wind: [0, -0.25 - pace * 0.9, 0], shells: Math.round((game.chase < 0.5 ? 22 : 12) * (game.quality < 0.7 ? 0.5 : 1)),
-		boxes: playing ? run.boxes : over && !proud ? 0 : 5, looseBoxes: over ? partyBoxes(proud) : screen === 'title' ? [thrownBox()] : looseBoxes(game.sparks), chaser: fleeing ? [smooth(game.chase), calm] : null,
+		boxes: playing ? run.boxes : over && !proud ? 0 : 5, looseBoxes: over ? partyBoxes(proud) : screen === 'title' ? [thrownBox()] : looseBoxes(game.sparks), chaser: fleeing ? [smooth(game.chase), calm] : null, guests: over ? [game.endedFor, proud, view.wide] : null,
 		keyLight: 1.3 - game.chase * 0.2, moon: game.chase > 0.5 ? [0.0, 1, 0.155] : [0.155, 1, 0.255], moonSize: game.chase > 0.5 ? 0.15 : 0.2, rain: !calm,
 		hand, focus: [fx, 1 - fy], rush: calm ? 0 : pace * (1 - front * 0.65), bright: playing ? 0.95 : 1.06, dim: over ? 1 - 0.25 * Math.min(1, game.endedFor * 2) : 1,
 		flash: scaled(over ? [1, 0.9, 1] : [1, 0.16, 0.26], feel.flash * 0.2),
@@ -284,7 +303,9 @@ function render(dt) {
 	else if (playing) {
 		drawWords(ctx, game.sparks, (at) => {
 			const [x, y] = camera.project(view.wide ? [game.pupX + 2.5, 0, at[2] - 1.75] : [game.pupX, -2, at[2] - 2.9], bend);
-			return [x * view.w, Math.max(view.wide ? 215 : 150, Math.min(view.h - 210, y * view.h))];
+			// On a wide screen at the edge he is farther from, clear of him and his lane.
+			const across = view.wide ? (game.pupX > 1.2 ? 0 : view.w) : x * view.w;
+			return [across, Math.max(view.wide ? 215 : 150, Math.min(view.h - 210, y * view.h))];
 		}, view.wide ? 1 : 0.68, view.w);
 		drawGameplayHud(ctx, view, run, feel);
 		if (game.banner) drawBanner(ctx, view, game.banner);
@@ -299,7 +320,7 @@ const smooth = (t) => t * t * (3 - 2 * t);
 
 const roadIsClear = (run) => !run.things.some((thing) => {
 	const ahead = thing.at - run.distance;
-	return thing.length !== undefined && (thing.wide || thing.lane === run.lane) && ahead > -1 && ahead < run.speed * 1.1;
+	return thing.length !== undefined && bars(thing, run.lane) && ahead > -1 && ahead < run.speed * 1.1;
 });
 
 function fillSprites(look, pace, distance, playing, fleeing) {
@@ -307,7 +328,14 @@ function fillSprites(look, pace, distance, playing, fleeing) {
 	sprites.clear();
 	for (const bit of game.sparks.bits) {
 		const left = 1 - bit.age / bit.life;
-		sprites.loose([bit.x, bit.y, bit.z, bit.size], [bit.vx * bit.streak, bit.vy * bit.streak, bit.vz * bit.streak, bit.kind], bit.color, bit.power * left * (bit.kind === RING ? left : 1));
+		// An owl is fed when its stall is almost beside him: its pieces may pass him, but are gone before they reach the camera.
+		const near = bit.curb ? Math.max(0, Math.min(1, (bit.y + 2) / 1.6)) : 1;
+		if (near <= 0.01) continue;
+		if (bit.kind === AIM_FRAME) {
+			sprites.loose([bit.x, bit.y, bit.z, bit.size], [bit.turn, 1.07, 0, AIM_FRAME], bit.color, bit.power * left * near);
+			continue;
+		}
+		sprites.loose([bit.x, bit.y, bit.z, bit.size], [bit.vx * bit.streak, bit.vy * bit.streak, bit.vz * bit.streak, bit.kind], bit.color, bit.power * left * near);
 	}
 	for (const thing of playing ? game.run.things : []) {
 		const y = thing.at - game.run.distance;
@@ -321,14 +349,35 @@ function fillSprites(look, pace, distance, playing, fleeing) {
 	const prey = playing && nextToSmash(game.run);
 	if (prey) {
 		const y = prey.at - game.run.distance;
-		const beat = 0.5 + 0.5 * Math.sin(game.clock * 16);
-		for (const size of [1.5 + beat * 0.25, 1.95 + beat * 0.45]) sprites.loose([prey.lane * LANE_WIDTH, y - 0.6, 1.3, size], [0, 0, 0, RING], RUSH, 3.2 * Math.min(1, (60 - y) / 12));
+		const pulse = 0.5 + 0.5 * Math.sin(game.clock * 14);
+		const x = nearestLane(prey, game.run.lane) * LANE_WIDTH;
+		const fade = Math.min(1, (60 - y) / 12) * Math.min(1, Math.max(0, (y - 1.5) / 3));
+		// Chamfered blue strike brackets around the target plus a hovering downward chevron above it.
+		sprites.loose([x, y - 0.5, 1.15, 1.32 + pulse * 0.1], [0, 0.88, 0, 16], RUSH, fade * 3.0);
+		sprites.loose([x, y - 0.5, 1.15, 1.18 + pulse * 0.06], [0, 0.88, 0, 16], [0.82, 0.95, 1], fade * 1.4);
+		sprites.loose([x, y - 0.5, 2.55 - pulse * 0.22, 0.56], [0, 0.9, 1, 16], [0.85, 0.96, 1], fade * 2.8);
 	}
-	for (const flight of playing ? game.run.flights : []) {
-		for (let i = 0; i < 6; i++) {
-			const [a, b] = [i, i + 1].map((n) => flightAt(flight, game.run, hand(flight.side), n * 0.022));
-			sprites.loose([...b, 0.13 - i * 0.017], [...a.map((v, k) => v - b[k]), STREAK], SNACK, 3.4 - i * 0.5);
+	// Mint-white parabolic throw ribbon from paw to window: bright at the box head, finely tapered at the hand.
+	const drawRibbon = (points, fade, boost = 1) => {
+		for (let i = 1; i < points.length; i++) {
+			const [a, b] = [points[i - 1], points[i]];
+			const share = i / (points.length - 1);
+			const reach = [b[0] - a[0], b[1] - a[1], b[2] - a[2], STREAK];
+			sprites.loose([...a, 0.035 + share * 0.17], reach, DOOR, (0.8 + share * 2.6) * fade * boost);
+			sprites.loose([...a, 0.016 + share * 0.075], reach, [1, 1, 1], (1.0 + share * 3.4) * fade * boost);
 		}
+	};
+	for (const flight of playing ? game.run.flights : []) {
+		const paw = hand(flight.side);
+		const span = Math.max(0.04, flight.age);
+		const points = Array.from({ length: 10 }, (_, i) => flightAt(flight, game.run, paw, span * (1 - i / 9)));
+		drawRibbon(points, 1, flight.perfect ? 1.15 : 1);
+	}
+	for (const arc of playing ? game.sparks.arcs : []) {
+		const progress = arc.age / arc.life;
+		// Wipe the ribbon tail forward into the window as it fades out over ~0.24s.
+		const start = Math.floor(progress * (arc.points.length - 2));
+		drawRibbon(arc.points.slice(start), (1 - progress) ** 1.3, arc.perfect ? 1.15 : 1);
 	}
 	if (calm) return;
 	if (playing && pace > 0.05) {
@@ -410,20 +459,46 @@ function drawArrival(sprites) {
 
 /** On the road before a hazard: over, under or round? */
 const SIGNS = { jump: 4, slide: 5, round: 6 };
-const paintSign = (sprites, { way = 'round', lane }, y) => sprites.loose([lane * LANE_WIDTH, y, 0.03, 0.8], [0, 0, 0, SIGNS[way]], game.run.turbo > 0 ? RUSH : DANGER, 4 * Math.min(1, (60 - y) / 20));
+function paintSign(sprites, { way = 'round', lane, span = lane }, y) {
+	// Seen so flat, a far one must be longer to be read. It grows towards him, away from the hazard.
+	const far = smooth(Math.max(0, Math.min(1, (y - 9) / 27)));
+	const size = 0.8 + 0.2 * far;
+	const more = 2.4 * far;
+	const middle = y + 1.76 - size * (2.2 + more);
+	for (const each of new Set([lane, span])) sprites.loose([each * LANE_WIDTH, middle, 0.03, size], [0, more, 0, SIGNS[way]], game.run.turbo > 0 ? RUSH : DANGER, 4 * Math.min(1, (60 - y) / 20));
+}
 
 /** Where a snack leaves him: his paw on that side, or the bag while a turbo has him turned round. */
 const hand = (side) => (game.run.turbo > 0 ? stage.move.bag.slot(4) : stage.move.hand(side));
 
-/** A ring closes in on the window, arrows lie on the road: when both are there, throw. */
+/** Fine chamfered brackets tighten round the stall's window on the three beats. As they lock, the paw on its sign lights up too (street.js). */
 function aimAt(sprites, { side }, y) {
 	const { run } = game;
 	const late = y / run.speed - AIM;
 	if (run.boxes === 0 || run.turbo > 0 || late > 1.3) return;
+	// Dim sharply right after the perfect window closes so the frame never lingers past the beat.
+	const fade = late < -0.075 ? Math.max(0, 1 + (late + 0.075) / 0.1) : Math.min(1, (1.3 - late) * 3);
+	if (fade <= 0.01) return;
 	const now = Math.abs(late) < 0.075;
-	const strong = Math.min(1, (1.3 - late) * 3);
-	sprites.loose([side * KERB, y - 0.2, 1.78, 0.86 + Math.max(0, late) * 2.6], [0, 0, 0, RING], now ? [1, 1, 1] : DOOR, strong * (now ? 4.5 : 2.4));
-	if (late > -0.1) sprites.loose([side * LANE_WIDTH, late * run.speed, 0.03, 0.95], [0, 0, 0, side < 0 ? 7 : 8], DOOR, strong * 3.6);
+	const angle = -side * 0.6;
+	const at = [side * KERB, y - 0.2, 1.72];
+	const base = 0.80;
+	const ratio = 1.07;
+	if (now) {
+		sprites.loose([...at, base], [angle, ratio, 1, AIM_FRAME], [1, 1, 1], fade * 6);
+		sprites.loose([...at, base + 0.17], [angle, ratio, 0, AIM_FRAME], [0.7, 1, 0.9], fade * 5);
+	} else {
+		sprites.loose([...at, base], [angle, ratio, 0, AIM_FRAME], DOOR, fade * (late > 0 ? 0.95 : 0.35));
+		if (late > 0) {
+			// Pause gently at beats 1 (0.5s) and 2 (0.25s) so the closing frame syncs with the rhythm cues.
+			const phase = late * 4;
+			const stepped = Math.floor(phase) + smooth(phase - Math.floor(phase));
+			const paced = (phase * 0.62 + stepped * 0.38) / 4;
+			const beatPulse = Math.max(0, 1 - Math.abs(late - 0.5) / 0.08, 1 - Math.abs(late - 0.25) / 0.08);
+			sprites.loose([...at, base + paced * 1.25], [angle, ratio, 0, AIM_FRAME], [0.78, 1, 0.92], fade * (2.4 + beatPulse * 1.4));
+		}
+	}
+	if (late > -0.075) sprites.loose([side * LANE_WIDTH, late * run.speed, 0.03, 0.95], [0, 0, 0, side < 0 ? 7 : 8], DOOR, fade * 3.4);
 }
 
 /** Virtual units for words and numbers: 800 high on a wide screen, 520 wide on an upright phone. */

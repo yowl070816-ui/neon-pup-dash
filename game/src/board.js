@@ -1,8 +1,8 @@
 // The board's own light: jets, ribbons and sparks. The hotter the combo, the wilder.
 import { MAX_COMBO, hash } from './dodgeThrowSmash.js';
-import { BOARD, RUSH, SNACK } from './palette.js';
+import { BOARD, DOOR, RUSH, SNACK } from './palette.js';
 import { plus, turned } from './gl.js';
-import { PUFF, SPARK, STREAK, add, ring } from './sparks.js';
+import { PUFF, SPARK, STREAK, add, burst } from './sparks.js';
 
 const WHITE = [1, 0.95, 0.9];
 const JETS = [[-0.13, -0.6, 0.02], [0.13, -0.6, 0.02]];
@@ -81,15 +81,57 @@ export function lightBoard(sparks, sprites, { at, turn }, { run, riding, pace, l
 	}
 }
 
+/** Sweeps a low, ground-hugging light arc off the board tail so reactions read as board thrust without ringing the pup. */
+function kickArc(sparks, x, dir, color, strong = false) {
+	const count = strong ? 8 : 6;
+	const reach = strong ? 0.92 : 0.68;
+	for (let i = 0; i < count; i++) {
+		const u = i / (count - 1);
+		const ang = (0.35 + u * 1.15) * dir;
+		const rad = 0.4 + u * reach;
+		const px = x + Math.sin(ang) * rad;
+		const py = -0.25 - Math.cos(ang) * rad * 0.62;
+		const pz = 0.08 + Math.sin(u * Math.PI) * (strong ? 0.24 : 0.16);
+		const speed = (strong ? 4.4 : 3.2) * (0.75 + u * 0.4);
+		add(sparks, {
+			x: px, y: py, z: pz,
+			vx: Math.cos(ang) * dir * speed * 0.85, vy: Math.sin(ang) * dir * speed * 0.45 - 1.6, vz: 0.35 * (1 - u),
+			color, kind: STREAK, size: (strong ? 0.062 : 0.048) * (1 - u * 0.62), streak: 0.065, drag: 4.2, life: strong ? 0.28 : 0.23, power: (strong ? 4.2 : 2.8) * (1 - u * 0.42),
+		});
+	}
+}
+
 /** What the board makes of the things that happen. Returns how much it is boosted. */
 export function boardReacts(sparks, event, run, time) {
 	const color = boardColor(run, time);
 	if (event.type === 'jump') {
 		shock(sparks, run.x, event.ramp ? BOARD : color, event.ramp ? 11 : 6);
-		if (event.ramp) for (const i of [0, 1, 2]) ring(sparks, [run.x, 1 + i * 2.4, 0.9 + i * 0.7], BOARD, 0.6, 3.5);
+		if (event.ramp) for (const dir of [-1, 1]) kickArc(sparks, run.x, dir, BOARD, true);
 		return event.ramp ? 1 : 0.45;
 	}
 	if (event.type === 'land') shock(sparks, run.x, color, 7);
 	if (event.type === 'sprint') shock(sparks, run.x, SNACK, 14);
-	return { sprint: 1, deliver: 0.6, swerve: 0.3 }[event.type] ?? 0;
+	if (event.type === 'deliver') {
+		// Whip low mint arcs away from the throw side; full combo and perfect throws kick harder.
+		const away = -(event.side ?? 1);
+		if (event.full) {
+			shock(sparks, run.x, SNACK, 11);
+			for (const dir of [-1, 1]) kickArc(sparks, run.x, dir, SNACK, true);
+			return 0.95;
+		}
+		kickArc(sparks, run.x, away, DOOR, !!event.perfect);
+		if (event.perfect) kickArc(sparks, run.x, away, WHITE, false);
+		return event.perfect ? 0.8 : 0.6;
+	}
+	if (event.type === 'close') {
+		const side = event.side ?? 1;
+		burst(sparks, [run.x + side * 0.55, 0.3, run.y + 0.7], 10, WHITE, 4.2, { ahead: 5 });
+		kickArc(sparks, run.x, -side, color, false);
+		return 0.55;
+	}
+	if (event.type === 'catch' && event.rush) {
+		for (const dir of [-1, 1]) kickArc(sparks, run.x, dir, RUSH, false);
+		return 0.45;
+	}
+	return { sprint: 1, swerve: 0.3 }[event.type] ?? 0;
 }

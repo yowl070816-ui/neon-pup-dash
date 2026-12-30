@@ -4,6 +4,7 @@
 export const UNIFORMS = `
 uniform mat4 uView, uShadowView, uUnview;
 uniform vec2 uBend, uTexel, uCenter;
+uniform vec4 uKeep;
 uniform float uMirror, uFogDepth, uIsShop, uGlow, uPupX, uReach, uShells, uFurry, uStrands, uFlash, uRound, uDistance, uTime, uSprint, uMoonSize, uFirst, uShare, uRush, uBright, uAspect, uDim, uCalm;
 uniform vec3 uEye, uHaze, uAmbient, uSky, uKey, uKeyFrom, uSignA, uSignB, uSlots[9], uWind, uRim, uWarm, uLine, uEdgeA, uEdgeB, uMoon, uTop, uMiddle, uLow, uTint;
 uniform sampler2D uStreet, uColor, uBaked, uSkin, uSurface, uRelief, uPool, uRoadColor, uRoadRelief, uReflection, uPicture, uBloom;
@@ -418,37 +419,99 @@ void main() {
 export const SPRITE_VERTEX = `
 ${PLACE}
 in vec4 row0; in vec4 row1; in vec4 tintA;
-out vec2 vUv; out vec4 vTint; flat out float vKind;
+out vec2 vUv; out vec4 vTint; flat out float vKind; flat out float vParam;
 void main() {
 	vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
 	vec3 at = bend(row0.xyz * vec3(1, 1, uMirror)), streak = row1.xyz * vec3(1, 1, uMirror);
 	vec3 toEye = normalize(uEye - at);
-	vec3 along = length(streak) > 1e-4 ? normalize(streak - toEye * dot(streak, toEye) + 1e-5) : normalize(cross(toEye, vec3(1, 0, 0)));
-	vec3 across = normalize(cross(along, toEye));
 	float size = row0.w;
-	vec3 p = at + across * corner.x * size + along * corner.y * size + streak * (corner.y * 0.5 + 0.5);
-	vUv = corner; vTint = tintA; vKind = row1.w;
-	if (vKind > 3.5) p = bend(row0.xyz + vec3(corner * size * vec2(1, vKind > 6.5 ? 1.5 : 2.2), 0));
+	vUv = corner; vTint = tintA; vKind = row1.w; vParam = row1.z;
+	vec3 p;
+	if (vKind > 3.5 && vKind < 8.5) {
+		p = bend(row0.xyz + vec3(corner * size * vec2(1, (vKind > 6.5 ? 1.5 : 2.2) + row1.y), 0));
+	} else if ((vKind > 8.5 && vKind < 9.5) || vKind > 15.5) {
+		// Vertical 3D quad aligned with a yaw angle in row1.x and height ratio in row1.y (aim frame and turbo smash target).
+		vec3 right = vec3(cos(row1.x), sin(row1.x), 0.0);
+		vec3 up = vec3(0.0, 0.0, max(row1.y, 0.5));
+		vec3 q = bend((row0.xyz + right * (corner.x * size) + up * (corner.y * size)) * vec3(1.0, 1.0, uMirror));
+		// Pull along the view ray so canopies, lids and hazards never clip the brackets without shifting screen position.
+		vec3 back = uEye - q;
+		float dist = length(back);
+		p = q + back / max(dist, 1e-4) * min(0.75, dist * 0.35);
+	} else {
+		// Celebration shapes (kind >= 10) stay unstretched camera-facing billboards.
+		vec3 aim = vKind > 9.5 ? vec3(0.0) : streak;
+		vec3 along = length(aim) > 1e-4 ? normalize(aim - toEye * dot(aim, toEye) + 1e-5) : normalize(cross(toEye, vec3(1, 0, 0)));
+		vec3 across = normalize(cross(along, toEye));
+		p = at + across * corner.x * size + along * corner.y * size + aim * (corner.y * 0.5 + 0.5);
+	}
 	gl_Position = uView * vec4(p, 1.0);
 }`;
 
 export const SPRITE_FRAGMENT = `
-in vec2 vUv; in vec4 vTint; flat in float vKind;
+in vec2 vUv; in vec4 vTint; flat in float vKind; flat in float vParam;
 out vec4 color;
 void main() {
 	float r = length(vUv);
 	float a;
 	if (vKind < 0.5) a = pow(max(1.0 - r, 0.0), 1.6);                                   // spark
 	else if (vKind < 1.5) a = smoothstep(1.0, 0.0, r) * 0.5;                            // puff
-	else if (vKind < 2.5) a = smoothstep(0.12, 0.0, abs(r - 0.82));                     // ring
 	else if (vKind < 3.5) a = smoothstep(1.0, 0.0, abs(vUv.x)) * smoothstep(1.0, 0.2, abs(vUv.y)); // streak
-	else {
+	else if (vKind < 8.5) {
 		// Painted on the road: arrows on, arrows back or a cross before a hazard; arrows to the left or right where he should throw.
 		vec2 q = abs(vUv);
 		float run = vUv.y + (vKind < 4.5 ? q.x : -q.x) * 0.55;
 		float line = vKind > 5.5 ? abs(q.x - q.y) : abs(fract(run * 1.1 - uTime * (vKind < 4.5 ? 1.6 : -1.6)) - 0.5);
 		if (vKind > 6.5) line = abs(fract(((vKind > 7.5 ? vUv.x : -vUv.x) + q.y * 0.55) * 1.1 - uTime * 1.6) - 0.5);
 		a = smoothstep(0.2, 0.13, line) * smoothstep(1.0, 0.86, max(q.x, q.y));
+	} else if (vKind < 9.5) {
+		// Fine chamfered corner brackets matching the HUD; vParam=1 locks a crisp perimeter on the perfect beat.
+		vec2 q = abs(vUv);
+		float d = max(max(q.x, q.y) - 0.88, (q.x + q.y - 1.48) * 0.7071068);
+		float fw = max(fwidth(d), 0.012);
+		float core = smoothstep(mix(0.022, 0.03, vParam) + fw, 0.005, abs(d));
+		float halo = exp(-abs(d) * 18.0) * mix(0.24, 0.34, vParam);
+		float corners = smoothstep(0.32, 0.39, min(q.x, q.y));
+		float mask = mix(corners, 0.48 + 0.52 * corners, vParam);
+		a = (core + halo) * mask * smoothstep(1.0, 0.94, max(q.x, q.y));
+	} else if (vKind < 10.5) {
+		// Crescent moon for the moon-window stall.
+		a = smoothstep(0.76, 0.62, r) * smoothstep(0.48, 0.64, length(vUv - vec2(0.28, 0.18)));
+	} else if (vKind < 11.5) {
+		// Four-point sparkle star for the moon window and pagoda chimes.
+		vec2 q = abs(vUv);
+		float flare = max(smoothstep(0.18, 0.0, q.x) * smoothstep(0.95, 0.05, q.y), smoothstep(0.18, 0.0, q.y) * smoothstep(0.95, 0.05, q.x));
+		a = max(flare, smoothstep(0.36, 0.0, r));
+	} else if (vKind < 12.5) {
+		// Slender tilted leaf for the birdhouse stall.
+		vec2 p = mat2(0.8, -0.6, 0.6, 0.8) * vUv;
+		a = smoothstep(0.12, -0.08, length(vec2(p.x * 1.15, p.y * 2.1)) - 0.82) * (0.75 + 0.25 * smoothstep(0.12, 0.0, abs(p.y)));
+	} else if (vKind < 13.5) {
+		// Crisp square pixel block for the arcade cabinet.
+		vec2 q = abs(vUv);
+		a = smoothstep(0.76, 0.64, max(q.x, q.y));
+	} else if (vKind < 14.5) {
+		// Envelope with the dark fold of its flap, for the letterbox.
+		vec2 q = abs(vUv);
+		float body = smoothstep(0.82, 0.72, q.x) * smoothstep(0.58, 0.48, q.y);
+		float flap = smoothstep(0.08, 0.02, abs(vUv.y + 0.08 - q.x * 0.75));
+		a = body * (1.0 - 0.65 * flap);
+	} else if (vKind < 15.5) {
+		// Glossy boba pearl for the milk-tea stall.
+		a = smoothstep(0.78, 0.60, r) * (0.55 + 0.45 * smoothstep(0.28, 0.05, length(vUv - vec2(-0.22, 0.24))));
+	} else if (vParam < 0.5) {
+		// Turbo smash target: four clean chamfered corners, the hazard's face left clear.
+		vec2 q = abs(vUv);
+		float d = max(max(q.x, q.y) - 0.88, (q.x + q.y - 1.6) * 0.7071068);
+		float fw = max(fwidth(d), 0.011);
+		a = (smoothstep(0.034 + fw, 0.012, abs(d)) + exp(-abs(d) * 20.0) * 0.22) * smoothstep(0.42, 0.46, min(q.x, q.y)) * smoothstep(1.0, 0.94, max(q.x, q.y));
+	} else {
+		// Downward double neon chevron hovering above the next smashable hazard.
+		float c1 = abs(vUv.y + 0.16 - abs(vUv.x) * 0.82);
+		float c2 = abs(vUv.y - 0.34 - abs(vUv.x) * 0.82);
+		float ch = min(c1, c2);
+		float fw = max(fwidth(ch), 0.014);
+		a = (smoothstep(0.055 + fw, 0.012, ch) + exp(-ch * 14.0) * 0.22) * smoothstep(0.78, 0.64, abs(vUv.x)) * smoothstep(0.95, 0.80, abs(vUv.y));
 	}
 	color = vec4(vTint.rgb * vTint.a * a, 0.0);
 }`;
@@ -482,7 +545,9 @@ vec3 film(vec3 x) {
 void main() {
 	vec2 out_ = vUv - uCenter;
 	float r = length(out_ * vec2(uAspect, 1.0));
-	float pull = uRush * smoothstep(0.32, 1.05, r) * 0.085;
+	// Speed smears the street, never the pup: he keeps an oval of sharp picture round him.
+	float beside = length((vUv - uKeep.xy) / uKeep.zw);
+	float pull = uRush * smoothstep(0.32, 1.05, r) * 0.085 * smoothstep(0.85, 1.5, beside);
 	vec3 sum = vec3(0);
 	float split = 0.0011 * smoothstep(0.3, 1.0, r) * (1.0 + uRush * 2.0);
 	if (pull > 0.001) {

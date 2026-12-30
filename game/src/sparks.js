@@ -1,15 +1,24 @@
-// Small things that fly for a moment: sparks, puffs, rings, rain, loose boxes and words.
+// Small things that fly for a moment: sparks, puffs, rain, loose boxes and words.
 import { turnAbout } from './gl.js';
 import { drawText, textWidth } from './neonText.js';
 
 const MOST = 420;
 export const SPARK = 0;
 export const PUFF = 1;
-export const RING = 2;
 export const STREAK = 3;
+export const AIM_FRAME = 9;
+const MOON = 10;
+const STAR = 11;
+const LEAF = 12;
+const PIXEL = 13;
+const ENVELOPE = 14;
+const PEARL = 15;
+const WHITE = [1, 1, 1];
+const WARM_WHITE = [1, 0.97, 0.89];
+const LILAC = [0.8, 0.7, 1];
 
 export function createSparks() {
-	return { bits: [], words: [], boxes: [], trail: [] };
+	return { bits: [], words: [], boxes: [], trail: [], arcs: [] };
 }
 
 export function add(sparks, bit) {
@@ -28,8 +37,91 @@ export function burst(sparks, [x, y, z], count, color, power = 5, options = {}) 
 	}
 }
 
-export function ring(sparks, [x, y, z], color, size = 0.5, grow = 9) {
-	add(sparks, { x, y, z, color, kind: RING, size, grow, life: 0.42, streak: 0, power: 2.2 });
+/** Keeps a finished throw ribbon visible for a brief moment as it zips into the owl's window. */
+export function addThrowArc(sparks, points, perfect) {
+	sparks.arcs.push({ points: points.map((p) => [...p]), age: 0, life: perfect ? 0.26 : 0.22, perfect });
+}
+
+/** A compact stall-themed celebration kept outside the driving lanes so particles never block oncoming hazards. */
+export function celebrateStall(sparks, stall, [x, y, z], side, mint, perfect) {
+	const more = perfect ? 1.5 : 1;
+	const emit = (count, make) => {
+		for (let i = 0; i < Math.round(count * more); i++) {
+			const piece = make(i);
+			const from = {
+				x: side * Math.max(3.15, Math.abs(x) + (Math.random() - 0.5) * 0.55),
+				y: y + (Math.random() - 0.5) * 0.5,
+				z: (piece.z ?? z) + (Math.random() - 0.5) * 0.45,
+			};
+			// Tag each piece with `curb: side` so stepSparks keeps it outside |x| >= 3.05 and fades it near the camera.
+			add(sparks, { ...piece, ...from, curb: side, streak: 0, size: piece.size * 1.35, power: piece.power * (piece.kind === PUFF ? 0.5 : 0.55) });
+		}
+	};
+	// Crisp window hit pop + brief spring-open of the aiming frame, both anchored to the stall kerb.
+	add(sparks, { x, y, z, curb: side, streak: 0, kind: AIM_FRAME, turn: -side * 0.6, color: mint, size: 0.78, grow: 1.5, life: 0.28, power: 3.4 });
+	add(sparks, { x: x - side * 0.3, y: y - 0.25, z: z - 0.42, curb: side, streak: 0, kind: SPARK, color: WHITE, size: perfect ? 0.24 : 0.18, grow: 0.8, life: 0.12, power: 2.4 }); // on the snack, below the owl's face
+	for (let i = 0; i < (perfect ? 8 : 5); i++) {
+		const turn = (i / (perfect ? 8 : 5)) * Math.PI * 2 + Math.random() * 0.3;
+		const speed = perfect ? 3.8 : 2.9;
+		add(sparks, {
+			x: x - side * 0.3, y: y - 0.25, z: z - 0.08, curb: side,
+			vx: Math.cos(turn) * speed * 0.5 + side * 0.4, vy: Math.sin(turn) * speed * 0.3, vz: Math.sin(turn) * speed * 0.8 + 0.6,
+			color: i % 2 ? WHITE : mint, kind: STREAK, size: 0.042, streak: 0.055, drag: 5, life: 0.18, power: 4,
+		});
+	}
+	// Start the themed pieces just in front of the stall window, still well outside the lane edge.
+	x -= side * 0.48;
+	y -= 0.42;
+	const spread = (speed) => {
+		const turn = Math.random() * Math.PI * 2;
+		return [Math.cos(turn) * speed * 0.45 + side * speed * 0.22, Math.sin(turn) * speed * 0.45];
+	};
+	if (stall === 'window') {
+		emit(1.3, (i) => {
+			const [vx, vy] = spread(1.2);
+			return { z: z + 0.32, vx, vy, vz: 1.9 + Math.random() * 0.8, kind: MOON, color: i % 2 ? LILAC : WHITE, size: 0.11 + Math.random() * 0.03, drag: 1.8, life: 0.65, power: 2.2 };
+		});
+		emit(6, (i) => {
+			const [vx, vy] = spread(2.0);
+			return { z: z + 0.2, vx, vy, vz: 1.4 + Math.random() * 1.8, kind: STAR, color: i % 2 ? mint : WHITE, size: 0.07 + Math.random() * 0.035, drag: 2.0, life: 0.58, power: 2.4 };
+		});
+	} else if (stall === 'noodles') {
+		emit(7, (i) => ({
+			z: z + 0.45,
+			vx: (Math.random() - 0.5) * 0.65 + side * 0.15, vy: (Math.random() - 0.5) * 0.4, vz: 1.7 + Math.random() * 1.2,
+			kind: PUFF, color: i % 3 ? WHITE : mint, size: 0.12 + Math.random() * 0.06, grow: 0.28, drag: 1.6, life: 0.68, power: 0.9,
+		}));
+	} else if (stall === 'nest') {
+		emit(8, (i) => {
+			const [vx, vy] = spread(1.8);
+			return { z: z + 0.25, vx, vy, vz: 1.4 + Math.random() * 1.3, kind: LEAF, color: i % 3 ? mint : WHITE, size: 0.09 + Math.random() * 0.035, gravity: 2.2, drag: 2.6, life: 0.72, power: 2.1 };
+		});
+	} else if (stall === 'tea') {
+		emit(9, (i) => {
+			const [vx, vy] = spread(1.7);
+			return { z: z + 0.4, vx, vy, vz: 2.7 + Math.random() * 1.6, kind: PEARL, color: i % 3 === 0 ? mint : i % 2 ? LILAC : WHITE, size: 0.07 + Math.random() * 0.025, gravity: 11, drag: 1.2, life: 0.64, power: 2.1 };
+		});
+	} else if (stall === 'arcade') {
+		emit(9, (i) => {
+			const [vx, vy] = spread(2.2);
+			return { z: z + 0.2, vx, vy, vz: 2.1 + Math.random() * 1.8, kind: PIXEL, color: [mint, LILAC, WHITE][i % 3], size: 0.065 + Math.random() * 0.025, gravity: 8, drag: 1.4, life: 0.58, power: 2.3 };
+		});
+	} else if (stall === 'lantern') {
+		emit(10, (i) => {
+			const [vx, vy] = spread(1.6);
+			return { z: z + 0.12, vx, vy, vz: 1.1 + Math.random() * 1.3, kind: SPARK, color: i % 4 === 0 ? LILAC : WARM_WHITE, size: 0.055 + Math.random() * 0.03, drag: 2.0, life: 0.75, power: 2.4 };
+		});
+	} else if (stall === 'pagoda') {
+		emit(8, (i) => {
+			const [vx, vy] = spread(1.9);
+			return { z: z + 0.3, vx, vy, vz: 1.3 + Math.random() * 1.4, kind: STAR, color: i % 3 ? mint : WHITE, size: 0.07 + Math.random() * 0.035, gravity: 1.4, drag: 2.4, life: 0.72, power: 2.3 };
+		});
+	} else if (stall === 'letterbox') {
+		emit(7, (i) => {
+			const [vx, vy] = spread(1.7);
+			return { z: z + 0.22, vx, vy, vz: 1.7 + Math.random() * 1.3, kind: ENVELOPE, color: i % 3 ? WHITE : LILAC, size: 0.095 + Math.random() * 0.03, gravity: 2.4, drag: 2.8, life: 0.72, power: 2.1 };
+		});
+	}
 }
 
 export function spill(sparks, at, count) {
@@ -60,13 +152,22 @@ export function stepSparks(sparks, dt, ride) {
 		bit.vy *= slow;
 		bit.vz = bit.vz * slow - bit.gravity * dt;
 		bit.x += bit.vx * dt;
-		bit.y += bit.vy * dt - ride * (bit.kind === RING ? 0.2 : 0.55);
+		// The pieces of a stall fly along with him for a moment, or they would be gone before anyone saw them.
+		bit.y += bit.vy * dt - ride * (bit.curb ? 0.5 : 0.55);
 		bit.z += bit.vz * dt;
 		bit.size += bit.grow * dt;
+		if (bit.curb && bit.curb * bit.x < 3.05) {
+			bit.x = bit.curb * 3.05;
+			if (bit.curb * bit.vx < 0) bit.vx *= -0.3;
+		}
 		if (bit.z < 0.03 && bit.gravity > 0) {
 			bit.z = 0.03;
 			bit.vz *= -0.42;
 		}
+	}
+	for (const arc of sparks.arcs) {
+		arc.age += dt;
+		for (const point of arc.points) point[1] -= ride * 0.85;
 	}
 	for (const box of sparks.boxes) {
 		box.age += dt;
@@ -85,7 +186,8 @@ export function stepSparks(sparks, dt, ride) {
 		word.at[2] += dt * 1.1 * (1 - word.age / word.life);
 	}
 	for (const point of sparks.trail) point.y -= ride;
-	sparks.bits = sparks.bits.filter((bit) => bit.age < bit.life && bit.y > -7);
+	sparks.bits = sparks.bits.filter((bit) => bit.age < bit.life && bit.y > (bit.curb ? -2 : -7));
+	sparks.arcs = sparks.arcs.filter((arc) => arc.age < arc.life);
 	sparks.boxes = sparks.boxes.filter((box) => box.age < box.life);
 	sparks.words = sparks.words.filter((word) => word.age < word.life);
 	sparks.trail = sparks.trail.filter((point) => point.y > -7);
@@ -103,25 +205,28 @@ export function drawWords(ctx, sparks, project, scale, wide) {
 	if (!sparks.words.length) return;
 	const [first] = sparks.words;
 	for (const word of sparks.words) if (word.shown?.[2] !== wide || word.shown[3] !== scale) word.shown = null; // the page was turned or resized
+	const isWide = scale > 0.85;
 	const [anchor, top] = first.shown ?? project(first.at);
+	const maxWidth = isWide ? Math.min(wide * 0.36, 460) : wide - 28 * scale;
 	const rows = sparks.words.map((word, i) => {
 		const age = word.age / word.life;
-		const pop = age < 0.14 ? 0.8 + age * 2.5 : 1.15 - Math.min(0.15, (age - 0.14) * 0.6);
+		const pop = age < 0.14 ? 0.82 + age * 2 : 1.1 - Math.min(0.1, (age - 0.14) * 0.55);
 		const width = textWidth(word.text, 1, { face: 'blade' });
-		const size = Math.min(i || word.shown ? Math.min(30, word.size) : word.size * pop, (wide / scale - 24) / (width + 1)) * scale;
-		return { ...word, word, size, half: size * (width / 2 + 0.44), alpha: Math.min(1, (1 - age) * 3) };
+		const base = i || word.shown ? Math.min(isWide ? 24 : 28, word.size * 0.72) : (isWide ? word.size * 0.92 : word.size) * pop;
+		const size = Math.min(base * scale, maxWidth / (width + 1));
+		return { ...word, word, size, half: size * (width / 2 + 0.44), alpha: Math.min(1, (1 - age) * 3.2) };
 	});
 	// Align both rows on one centre. Reserve space for the leaning letters and the dark outline.
-	const margin = Math.max(...rows.map((row) => row.half)) + 8 * scale;
+	const margin = Math.max(...rows.map((row) => row.half)) + (isWide ? 20 : 8) * scale;
 	const x = Math.max(margin, Math.min(wide - margin, anchor));
-	let y = first.shown ? top : top - rows[0].size / 2;
+	let y = first.shown ? top : top - rows[0].size * 0.5;
 	for (const row of rows) {
 		// A second line stays where it is, and as small, when the first one goes.
 		if (row !== rows[0]) row.word.shown = [x, y, wide, scale];
 		ctx.save();
 		ctx.globalAlpha *= row.alpha;
-		drawText(ctx, row.text, x, y, row.size, { face: 'blade', lean: 0.2, color: row.color, align: 'center', edge: '#12062c' });
+		drawText(ctx, row.text, x, y, row.size, { face: 'blade', lean: 0.2, color: row.color, align: 'center', edge: '#0c0424' });
 		ctx.restore();
-		y += row.size * 1.25 + 14 * scale;
+		y += row.size * 1.18 + 10 * scale;
 	}
 }

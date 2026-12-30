@@ -7,12 +7,18 @@ const PLAY = ['push', 'hitch', 'surf'];
 const THANKS = ['deliver', 'pump'];
 const THROWS = ['throwL', 'throwR'];
 /** Showing off: the higher number wins. */
-const SHOW = { push: 0.5, surf: 0.5, hitch: 0.5, whewL: 1, whewR: 1, deliver: 2, pump: 2, howl: 3 };
-/** Both paws are busy: his arms swing less. */
-const HOLDS = ['hitch', 'grab'];
+const SHOW = { push: 0.5, surf: 0.5, hitch: 0.5, deliver: 1, pump: 1, whewL: 2, whewR: 2, howl: 3 };
+/** The paws that are busy with a strap or the board: his arms swing less. */
+const HOLDS = { hitch: 'L', grab: 'R', spin: 'LR' };
 const PATIENCE = 0.45;
+/** Close calls come in the middle of an act. The sigh waits for its end, and goes on through a turn or a throw: those get his arms, it keeps the rest. */
+const SIGHS = ['whewL', 'whewR'];
+const SIGH_PATIENCE = 1.1;
 /** Seconds his arms take from one act to the next. */
 const REACH = 0.18;
+/** How closely an arm follows what an act asks of it, per second: at ease, and when a paw has to be there in time. */
+const EASY = 11;
+const PROMPT = 60;
 /** His hips lag behind the board: how much, and how far at most. */
 const INERTIA = [0.105, 0, 0.105];
 const GIVE = [0.09, 0.05, 0.12];
@@ -42,12 +48,11 @@ export function createPupMoves(skeleton, moves) {
 	const springs = loose.map((pull, bone) => ({ pull, bone, q: null, v: [0, 0, 0, 0] })).filter(({ pull }) => pull);
 	const legs = ['L', 'R'].map((side) => [`leg${side}1`, `leg${side}2`, `foot${side}`].map((name) => named[name]));
 	const sway = { at: [0, 0, 0], v: [0, 0, 0], was: null, speed: null };
-	const drag = { at: [0, 0, 0], v: [0, 0, 0] };
 	const arms = ['L', 'R'].map((side) => {
 		const shoulder = named[`arm${side}1`];
 		const elbow = named[`arm${side}2`];
 		const wrist = named['hand' + side];
-		return { side, shoulder, elbow, wrist, aLen: Math.hypot(...rest[elbow]), bLen: Math.hypot(...rest[wrist]), flex: 0, away: [0, 0, 0, 1] };
+		return { side, shoulder, elbow, wrist, aLen: Math.hypot(...rest[elbow]), bLen: Math.hypot(...rest[wrist]), flex: 0, bend: null, away: [0, 0, 0, 1], ways: [null, null], prompt: 0 };
 	});
 	const below = new Set(bones.flatMap(({ name }, i) => (/^(root|hips|leg|foot|tail)/.test(name) ? [i] : [])));
 	const armSide = new Map(arms.flatMap(({ side, shoulder, elbow, wrist }) =>
@@ -153,10 +158,10 @@ export function createPupMoves(skeleton, moves) {
 
 	/** What the player asked for shows at once. */
 	function act(name, options) {
-		next = null;
 		const leaning = steering(name);
+		if (!leaning || !SIGHS.includes(next?.name)) next = null;
 		for (const layer of layers) {
-			if (layer.cut || !isShow(layer)) continue;
+			if (layer.cut || !isShow(layer) || (leaning && SIGHS.includes(layer.name))) continue;
 			stop(layer, 0.16);
 			if (layer.name === 'howl' && layer.t < 0.4) next = { name: 'howl', wait: 1.2 };
 		}
@@ -176,6 +181,7 @@ export function createPupMoves(skeleton, moves) {
 	}
 
 	const isShow = (layer) => SHOW[layer.name] && !layer.asked;
+	const underSigh = (layer) => steering(layer.name) || THROWS.includes(layer.name);
 
 	/** Fades an act out. */
 	function stop(layer, seconds) {
@@ -189,13 +195,14 @@ export function createPupMoves(skeleton, moves) {
 		const rank = SHOW[name];
 		const current = layers.find((layer) => isShow(layer) && !layer.cut);
 		if (rank < Math.max(next ? SHOW[next.name] : 0, current ? SHOW[current.name] : 0)) return;
-		next = { name, wait: PATIENCE };
+		next = { name, wait: SIGHS.includes(name) ? SIGH_PATIENCE : PATIENCE };
 	}
 
 	function takeTurn(dt) {
 		if (!next) return;
 		next.wait -= dt;
-		if (layers.some((layer) => !isShow(layer) && clips[layer.name].seconds - layer.t > 0.2)) {
+		const sigh = SIGHS.includes(next.name);
+		if (layers.some((layer) => !isShow(layer) && !(sigh && underSigh(layer)) && clips[layer.name].seconds - layer.t > (sigh ? 0.3 : 0.2))) {
 			if (next.wait <= 0) next = null;
 			return;
 		}
@@ -240,11 +247,10 @@ export function createPupMoves(skeleton, moves) {
 			for (const swing of swings) for (const link of swing.links) link.at = null;
 			for (const spring of springs) spring.q = null;
 			sway.was = null;
-			drag.at.fill(0);
-			drag.v.fill(0);
 			for (const arm of arms) {
 				arm.bend = arm.pole = null;
 				arm.away = [0, 0, 0, 1];
+				arm.ways = [null, null];
 			}
 			sway.at.fill(0);
 			sway.v.fill(0);
@@ -262,11 +268,12 @@ export function createPupMoves(skeleton, moves) {
 			else if (event.type === 'slide') act('slide', { enter: 0.12, leave: 0.12 });
 			else if (event.type === 'crash') act('crash', { enter: 0.03, leave: 0.18 });
 			else if (event.type === 'throw') {
-				next = null;
+				if (!SIGHS.includes(next?.name)) next = null;
 				layers = layers.filter((layer) => !THROWS.includes(layer.name));
-				for (const layer of layers) if (isShow(layer)) stop(layer, 0.1);
+				for (const layer of layers) if (isShow(layer) && !SIGHS.includes(layer.name)) stop(layer, 0.1);
 				play(THROWS[event.side < 0 ? 0 : 1], { enter: 0.07, leave: 0.17, asked: true });
 			} else if (event.type === 'deliver' && (event.full || event.last)) showOff(event.full ? 'howl' : THANKS[thanks++ % THANKS.length]);
+			else if (event.type === 'moves') showOff(THANKS[thanks++ % THANKS.length]);
 			else if (event.type === 'close') showOff(event.side < 0 ? 'whewL' : 'whewR');
 		},
 
@@ -297,7 +304,10 @@ export function createPupMoves(skeleton, moves) {
 			}
 			takeTurn(dt);
 			let calm = 1;
-			for (const layer of layers) {
+			for (const arm of arms) arm.prompt = 0;
+			const sighing = (layer) => SIGHS.includes(layer.name);
+			const busy = layers.some((layer) => underSigh(layer) && !layer.cut);
+			for (const layer of [...layers.filter((one) => !sighing(one)), ...layers.filter(sighing)]) {
 				layer.t += dt * layer.speed;
 				const left = clips[layer.name].seconds - layer.t;
 				const given = layer.cut === undefined ? 1 : Math.max(0, 1 - (layer.gone = (layer.gone ?? 0) + dt) / layer.cut);
@@ -309,13 +319,29 @@ export function createPupMoves(skeleton, moves) {
 					// The other arm keeps balancing on the board, then follows the turn of his chest.
 					const counter = 0.48 * ease(Math.min(1, layer.t / REACH, left / 0.21) * given);
 					lay(layer.name, layer.t, ease(share), 0, ease(share), ease(share), 0, counter);
+					const arm = arms[layer.name === 'throwL' ? 0 : 1];
+					arm.prompt = Math.max(arm.prompt, 0.5 * ease(share)); // quick, but an arm all the same
+					continue;
+				}
+				if (sighing(layer)) {
+					layer.free ??= busy ? 0 : 1;
+					layer.free += clamp((busy ? 0 : 1) - layer.free, -dt * 7, dt * 4);
+					const all = ease(share);
+					const free = all * ease(layer.free);
+					if (!busy) for (const arm of arms) arm.prompt = Math.max(arm.prompt, 0.2 * free);
+					lay(layer.name, layer.t, 0.6 * all + 0.4 * free, 0, 0.7 * all + 0.3 * free, free, 0.5 * all + 0.5 * free);
 					continue;
 				}
 				const crouch = TRICKS.includes(layer.name) || layer.name === 'slide';
 				const seconds = crouch ? 0.21 : REACH;
+				if (layer.name === 'crash') for (const arm of arms) arm.prompt = Math.max(arm.prompt, 0.25 * ease(share));
 				const reach = layer.name === 'crash' ? ease(share) : ease(Math.min(1, layer.t / seconds, left / seconds) * given);
 				// Let the arms regain their swing gradually as he releases the board.
-				if (HOLDS.includes(layer.name)) calm = Math.min(calm, 1 - 0.75 * reach);
+				for (const arm of arms) {
+					if (!HOLDS[layer.name]?.includes(arm.side)) continue;
+					calm = Math.min(calm, 1 - 0.75 * reach);
+					arm.prompt = Math.max(arm.prompt, reach);
+				}
 				if (steering(layer.name)) {
 					const lead = (seconds) => ease(Math.min(1, layer.t / seconds, left / layer.leave) * given);
 					lay(layer.name, layer.t, ease(share), lead(0.075), lead(layer.enter * 0.7), reach);
@@ -397,37 +423,34 @@ export function createPupMoves(skeleton, moves) {
 		pose.q[elbow] = turnTimes(inverse(pose.q[shoulder]), aim(v, wrist, arm.b));
 	}
 
-	// The elbow follows the shoulder. The wrist follows the elbow a beat later.
+	// An arm is a bent stick, not a rope: it swings from the shoulder as one piece, and only the act itself bends the elbow.
 	function balance(arm, dt, calm) {
 		const { side, shoulder, elbow, wrist, aLen, bLen } = arm;
-		const start = world.x[shoulder];
 		const up = world.q[shoulder];
 		const fore = turnTimes(up, pose.q[elbow]);
 		const a = turned(up, rest[elbow]);
 		const b = turned(fore, rest[wrist]);
 		const chest = world.q[named.chest];
 		const sign = side === 'L' ? -1 : 1;
-		const ride = base.name === 'ride' ? (baseFade ? 1 - baseFade.left / 0.25 : 1) * calm : 0;
+		const riding = base.name === 'ride' ? (baseFade ? 1 - baseFade.left / 0.25 : 1) : 0;
+		const ride = riding * calm;
 		const t = base.t + (side === 'L' ? 0 : 1.3);
 		const drift = ride * (Math.sin(t * 2.37) + Math.sin(t * 3.71 + 0.8)) * 0.008;
-		const lead = plus(a, sway.at, 0.52 * ride);
-		const lag = plus(b, drag.at, 0.78 * ride);
-		lead[1] += drift;
-		lag[1] += drift * 0.45;
-		const target = plus(unit(lead).map((v) => v * aLen), unit(lag), bLen);
-		const line = unit(target);
-		const open = clamp((Math.hypot(...target) ** 2 - aLen ** 2 - bLen ** 2) / (2 * aLen * bLen), -1, 1);
-		const desired = clamp(Math.acos(open), Math.max(0.4, arm.flex - 0.48), Math.min(2.4, arm.flex + 0.48));
-		arm.bend ??= desired;
-		arm.bend += clamp((desired - arm.bend) * (1 - Math.exp(-dt * 65)), -dt * 16, dt * 16);
-		const reach = Math.sqrt(aLen ** 2 + bLen ** 2 + 2 * aLen * bLen * Math.cos(arm.bend));
+		const whole = plus(plus(a, b), sway.at, 0.6 * ride);
+		whole[1] += drift;
+		const pull = EASY + (PROMPT - EASY) * Math.max(arm.prompt, 1 - riding);
+		const line = steady(arm, 0, whole, pull, dt);
+		arm.bend ??= { at: [arm.flex], v: [0] };
+		follow(arm.bend, [arm.flex], pull, dt);
+		const flex = clamp(arm.bend.at[0], 0.4, 2.4);
+		const reach = Math.sqrt(aLen ** 2 + bLen ** 2 + 2 * aLen * bLen * Math.cos(flex));
 		const along = (aLen ** 2 - bLen ** 2 + reach ** 2) / (2 * reach);
 		const plane = (v) => plus(v, line, -dot(v, line));
-		let pole = plane(lead);
+		let pole = plane(a);
 		// Near full extension the plane is ill-defined. Retain the previous bend in chest space.
 		const support = arm.pole ?? [sign * 0.4, -0.65, -0.75];
-		const supportWeight = Math.max(0, 0.088 - Math.hypot(...pole));
-		pole = plus(pole, plane(turned(chest, support)), supportWeight);
+		const supportWeight = Math.max(0, 0.42 * aLen - Math.hypot(...pole));
+		pole = plane(steady(arm, 1, plus(pole, plane(turned(chest, support)), supportWeight), pull, dt));
 		// Keep the elbow on a continuous arc around the shoulder-to-wrist line.
 		// This turns the hinge without delaying the paw or changing its target.
 		if (arm.pole) {
@@ -443,6 +466,28 @@ export function createPupMoves(skeleton, moves) {
 		const lowerQ = turnTimes(turnBetween(unit(b), unit(lower)), fore);
 		world.q[shoulder] = upperQ;
 		pose.q[elbow] = turnTimes(inverse(upperQ), lowerQ);
+	}
+
+	/**
+	 * Which way a part of his arm points. His chest twists and bows under him several times a second, and arms that were fixed to it would be
+	 * whipped about. A rider's arms are heavy: they keep their direction over the board, and come round to a new one without a swing past it.
+	 */
+	function steady({ ways }, part, way, pull, dt) {
+		const board = world.q[named.root];
+		const to = unit(turned(inverse(board), way));
+		const now = (ways[part] ??= { at: to, v: [0, 0, 0] });
+		follow(now, to, pull, dt);
+		return turned(board, unit(now.at));
+	}
+
+	/** Brings numbers to where they should be as fast as they can go without shooting past it. */
+	function follow(now, to, pull, dt) {
+		const steps = Math.max(1, Math.ceil(dt / 0.008));
+		const h = dt / steps;
+		for (let n = 0; n < steps; n++) {
+			now.v = now.v.map((v, i) => v + ((to[i] - now.at[i]) * pull - 2 * v) * pull * h);
+			now.at = now.at.map((v, i) => v + now.v[i] * h);
+		}
 	}
 
 	/** Mixed clips can take a paw through his cheek: the arm swings clear. */
@@ -498,8 +543,6 @@ export function createPupMoves(skeleton, moves) {
 		const h = dt / steps;
 		for (let n = 0; n < steps; n++) {
 			for (let i = 0; i < 3; i++) {
-				drag.v[i] += ((sway.at[i] - drag.at[i]) * 285 - drag.v[i] * 19) * h;
-				drag.at[i] += drag.v[i] * h;
 				sway.v[i] -= (sway.at[i] * 330 + sway.v[i] * 26) * h;
 				sway.at[i] = Math.max(-GIVE[i], Math.min(GIVE[i] * (i > 1 ? 0.3 : 1), sway.at[i] + sway.v[i] * h));
 			}

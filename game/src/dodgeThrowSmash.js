@@ -2,7 +2,7 @@
 import { RUN_SECONDS, difficultyAt } from './risingDifficulty.js';
 
 /** What each thing pays, before the combo multiplies it. */
-const POINTS = { box: 10, rush: 200, owlFed: 150, close: 75, smash: 60 };
+const POINTS = { box: 10, rush: 200, owlFed: 150, close: 75, smash: 60, move: 120 };
 /** More for every box in a row that a full bag has no room for. */
 const SPARE_BONUS = 15;
 export const LANE_WIDTH = 2.3;
@@ -11,9 +11,12 @@ export const MAX_COMBO = 8;
 /** Three rush orders start a turbo: every hazard he smashes pays more than the last. */
 export const TURBO_CHARGE = 3;
 export const TURBO_SECONDS = 4.5;
+const TURBO_SPEED = 1.14;
 /** A throw is perfect this many seconds before he passes the window. */
 export const AIM = 0.36;
 const PERFECT = 0.075;
+/** Three beats count a throw in, the last on the perfect moment: seconds before it. */
+const BEATS = [0.5, 0.25, 0];
 /** Thrown sooner than this, a snack falls short; sooner still there is nobody to throw to, and he keeps it. */
 const FAR = 0.62;
 const NOBODY = 0.95;
@@ -24,6 +27,8 @@ const REACT_SECONDS = 0.2;
 /** The road is clear this long before the finish. */
 const CLEAR_SECONDS = 0.4;
 const UNSEEN = 60;
+/** What he ran into stays this long: it is still in the air. */
+const FLYING_SECONDS = 1.2;
 
 const VIEW_AHEAD = 150;
 const LANE_SPEED = 17;
@@ -35,11 +40,23 @@ const LAUNCH = 16.4;
 const BUFFER_SECONDS = 0.16;
 const DARE_SECONDS = 0.38;
 
-/** What stands in the way. way: how to clear it in its own lane; without one, go round. wide: bars the whole street. */
+/**
+ * What stands in the way. way: how to clear it in its own lane; without one, go round. wide: bars the whole street.
+ * A steamer tower falls over into a second lane, its span.
+ */
 const HAZARDS = {
-	truck: { length: 7 }, cart: { length: 2.3 }, low: { way: 'jump' }, scooter: { way: 'jump' }, beam: { way: 'jump', wide: true },
-	high: { way: 'slide' }, drone: { way: 'slide' }, boom: { way: 'slide', wide: true },
+	truck: { length: 7 }, cart: { length: 2.3 }, crab: { length: 1.8 },
+	low: { way: 'jump' }, scooter: { way: 'jump' }, steamer: { way: 'jump' }, roller: { way: 'jump' }, beam: { way: 'jump', wide: true },
+	high: { way: 'slide' }, drone: { way: 'slide' }, claw: { way: 'slide' }, boom: { way: 'slide', wide: true },
 };
+/** These come in from a lane beside their own, and these are heard a second before they are met. */
+const SIDLING = ['scooter', 'crab'];
+const HEARD = ['steamer', 'crab', 'claw', 'roller'];
+const HEARD_SECONDS = 1;
+/** From one hazard of a series to the next: time to land and look, not to rest. */
+const SERIES_SECONDS = 0.66;
+/** So long before its first hazard a series is announced. */
+const SERIES_NOTICE = 1.5;
 
 /** A fresh run. The same seed always lays the same street. start: where among the houses it begins. */
 export function startRun(seed = 1, start = 0) {
@@ -50,7 +67,7 @@ export function startRun(seed = 1, start = 0) {
 		wish: null, wishLeft: 0, charge: 0, turbo: 0, chain: 0, smashes: 0,
 		boxes: 0, spare: 0, combo: 0, points: 0,
 		fed: 0, perfects: 0, rushes: 0, bestCombo: 0, crashes: 0,
-		things: [], flights: [], events: [], pathLane: 0, rows: 0, landing: false, nextRowAt: 42,
+		things: [], flights: [], events: [], pathLane: 0, rows: 0, windows: Math.abs(Math.floor(seed)), pace: 0, swerved: -9, landing: false, nextRowAt: 42,
 	};
 	layStreet(run);
 	return run;
@@ -73,8 +90,9 @@ export function steer(run, move) {
 			throwSnack(run, lane);
 			return;
 		}
-		dare(run, run.lane);
+		dare(run, run.lane, lane);
 		run.lane = lane;
+		run.swerved = run.time;
 		run.events.push({ type: 'swerve', side: move === 'left' ? -1 : 1 });
 	} else {
 		run.wish = move;
@@ -99,7 +117,7 @@ export function stepRun(run, dt) {
 		run.safe = 0.8;
 		run.events.push({ type: 'calm' });
 	}
-	const cruise = level.speed * (run.stun > 0 ? 0.4 : run.turbo > 0 ? 1.14 : 1);
+	const cruise = level.speed * (run.stun > 0 ? 0.4 : run.turbo > 0 ? TURBO_SPEED : 1);
 	run.speed += (cruise - run.speed) * Math.min(1, dt * (run.stun > 0 ? 10 : 2.6));
 	run.distance += run.speed * dt;
 
@@ -107,6 +125,7 @@ export function stepRun(run, dt) {
 	run.x += clamp(toLane, -LANE_SPEED * dt, LANE_SPEED * dt);
 	jumpAndSlide(run, dt);
 	meetThings(run);
+	countIn(run);
 	land(run, dt);
 	layStreet(run);
 
@@ -153,14 +172,23 @@ function meetThings(run) {
 		if (thing.done) continue;
 		const ahead = thing.at - run.distance;
 		if (thing.kind === 'window') passWindow(run, thing, ahead);
+		if (!thing.heard && HEARD.includes(thing.kind) && ahead < run.speed * Math.min(HEARD_SECONDS, RUN_SECONDS - CLEAR_SECONDS - run.time)) {
+			thing.heard = true;
+			run.events.push({ type: 'near', kind: thing.kind, side: thing.series && thing.way ? 0 : Math.sign(thing.lane * LANE_WIDTH - run.x) });
+		}
 		if (thing.done || ahead > 1.2) continue;
-		const beside = Math.abs(run.x - thing.lane * LANE_WIDTH);
+		const beside = besideOf(run, thing);
 		if (thing.kind === 'box') catchBox(run, thing, ahead, beside);
 		else if (thing.kind === 'ramp') takeRamp(run, thing, ahead, beside);
 		else if (thing.kind !== 'window') hitHazard(run, thing, ahead, beside);
 	}
-	run.things = run.things.filter((thing) => thing.at + (thing.length ?? 0) > run.distance - 9);
+	run.things = run.things.filter((thing) => thing.at + (thing.length ?? 0) > run.distance - 9 || run.time - thing.smashed < FLYING_SECONDS);
 }
+
+/** Whether it stands in this lane, which of its lanes is nearest, and how far to the side of it he is. */
+export const bars = (thing, lane) => !!thing.wide || thing.lane === lane || thing.span === lane;
+export const nearestLane = ({ lane, span = lane }, to) => (Math.abs(span - to) < Math.abs(lane - to) ? span : lane);
+const besideOf = (run, { lane, span = lane }) => Math.max(0, Math.abs(run.x - ((lane + span) / 2) * LANE_WIDTH) - (Math.abs(lane - span) / 2) * LANE_WIDTH);
 
 /** A full bag still pays: each spare box more than the last. A rush order pays most. */
 function catchBox(run, box, ahead, beside) {
@@ -195,20 +223,32 @@ function throwSnack(run, side) {
 	const owl = nextOwl(run, side);
 	if (!owl || owl.seconds > NOBODY) return;
 	if (run.boxes === 0) run.events.push({ type: 'empty' });
-	else fling(run, owl.window, Math.abs(owl.seconds - AIM) < PERFECT, owl.seconds > FAR);
+	else fling(run, owl.window, owl.seconds - AIM, owl.seconds > FAR);
 }
 
-function fling(run, window, perfect, short) {
+/** For whoever stands on the owl's side with a snack to throw. Coming over late, he hears only the beats still ahead. */
+function countIn(run) {
+	const owl = run.lane !== 0 && run.boxes > 0 && run.turbo <= 0 && run.stun <= 0 && nextOwl(run, run.lane);
+	if (!owl) return;
+	const left = owl.seconds - AIM;
+	const beats = BEATS.filter((beat) => left <= beat).length;
+	if (beats > (owl.window.beats ?? 0) && left > BEATS[beats - 1] - 0.04) run.events.push({ type: 'beat', beat: beats, side: owl.side, fed: run.fed });
+	owl.window.beats = beats;
+}
+
+/** off: seconds before the perfect moment, less than nothing after it. A turbo throws by itself and has none. */
+function fling(run, window, off, short) {
+	const perfect = off !== null && Math.abs(off) < PERFECT;
 	run.boxes -= 1;
 	run.spare = 0;
 	window.done = !short;
-	run.flights.push({ window, side: window.side, at: short ? window.at - run.speed * 0.3 : window.at, age: 0, perfect, short });
+	run.flights.push({ window, side: window.side, at: short ? window.at - run.speed * 0.3 : window.at, age: 0, off, perfect, short });
 	run.events.push({ type: 'throw', side: window.side });
 }
 
 /** In a turbo every window he passes gets its snack. An owl left hungry while he has some costs a step of the combo. */
 function passWindow(run, window, ahead) {
-	if (run.turbo > 0 && run.boxes > 0 && ahead < run.speed * AIM) fling(run, window, false, false);
+	if (run.turbo > 0 && run.boxes > 0 && ahead < run.speed * AIM) fling(run, window, null, false);
 	else if (ahead <= 0) {
 		window.done = true;
 		if (run.boxes === 0 || run.combo === 0) return;
@@ -221,7 +261,7 @@ function land(run, dt) {
 	for (const flight of run.flights) {
 		flight.age += dt;
 		if (flight.age < THROW_SECONDS) continue;
-		const { window, side, perfect, short } = flight;
+		const { window, side, off, perfect, short } = flight;
 		if (short) {
 			run.events.push({ type: 'short', side, at: flight.at });
 			continue;
@@ -233,7 +273,7 @@ function land(run, dt) {
 		run.combo += 1;
 		run.bestCombo = Math.max(run.bestCombo, run.combo);
 		window.fed = run.time;
-		run.events.push({ type: 'deliver', side, at: window.at, points, perfect, combo: run.combo, last: window.last, full: run.combo === MAX_COMBO });
+		run.events.push({ type: 'deliver', side, number: window.number, at: window.at, points, off, perfect, combo: run.combo, last: window.last, full: run.combo === MAX_COMBO });
 	}
 	run.flights = run.flights.filter((flight) => flight.age < THROW_SECONDS);
 }
@@ -251,14 +291,21 @@ function hitHazard(run, hazard, ahead, beside) {
 	if (passed) {
 		hazard.done = true;
 		if (hazard.dared) closeCall(run, hazard);
+		if (hazard.series && !hazard.way && run.time - run.swerved > SERIES_NOTICE) hazard.series.stood = 1;
+		if (hazard.closes) finishSeries(run, hazard.series);
 		return;
 	}
-	if (ahead > 0.3 || (beside > 1.25 && !hazard.wide) || run.safe > 0) return;
+	if (ahead > 0.3 || (beside > 1.25 && !hazard.wide)) return;
+	if (run.safe > 0) {
+		if (hazard.series) hazard.series.broken = true;
+		return;
+	}
 	if (hazard.way === 'jump' && run.y > 0.7) return;
 	if (hazard.way === 'slide' && run.slide > 0) return;
-	if (run.turbo <= 0 && run.time > RUN_SECONDS - CLEAR_SECONDS) return; // nobody falls on the finish line
 	hazard.done = true;
-	hazard.smashed = true;
+	hazard.smashed = run.time;
+	if (hazard.series) hazard.series.broken = true;
+	if (run.turbo <= 0 && run.time > RUN_SECONDS - CLEAR_SECONDS) return; // nobody falls on the finish line: he bursts through
 	if (run.turbo > 0) {
 		run.smashes += 1;
 		run.chain += 1;
@@ -275,6 +322,25 @@ function hitHazard(run, hazard, ahead, beside) {
 	run.safe = 1.3;
 }
 
+/** Every move of a series made, and nothing touched: that pays by its length. */
+function finishSeries(run, { ways, broken, stood }) {
+	// Who stood in the open lane anyway has made one move less.
+	const many = ways.length - stood;
+	if (broken || many < 2) return;
+	const points = POINTS.move * many * multiplier(run);
+	run.points += points;
+	run.events.push({ type: 'moves', points, many });
+}
+
+/** What the series before him still asks for: 'jump', 'slide' or 'round', the next one first. Empty if none is near, or something else is nearer. */
+export function movesAhead(run) {
+	const next = run.things.find((thing) => !thing.done && thing.length !== undefined && (thing.series || bars(thing, run.lane)));
+	if (!next?.series || (next.at - run.distance) / run.speed > SERIES_NOTICE) return [];
+	const { series, step } = next;
+	const free = !next.way && !run.things.some((thing) => thing.series === series && thing.step === step && bars(thing, run.lane));
+	return series.ways.slice(step + (free ? 1 : 0));
+}
+
 function halveCombo(run) {
 	run.combo = Math.floor(Math.min(run.combo, MAX_COMBO) / 2);
 }
@@ -282,7 +348,7 @@ function halveCombo(run) {
 /** In a turbo: what to steer into. The next hazard he can still smash; of two side by side, the one nearer his lane. */
 export function nextToSmash(run) {
 	if (run.turbo <= 0) return undefined;
-	const far = (thing) => thing.at - run.distance + (thing.wide ? 0 : Math.abs(thing.lane - run.lane) * 2);
+	const far = (thing) => thing.at - run.distance + (thing.wide ? 0 : Math.abs(nearestLane(thing, run.lane) - run.lane) * 2);
 	return run.things.filter((thing) => canSmash(run, thing)).sort((a, b) => far(a) - far(b))[0];
 }
 
@@ -290,8 +356,8 @@ export function nextToSmash(run) {
 function canSmash(run, thing) {
 	const ahead = thing.at - run.distance;
 	if (thing.length === undefined || thing.done || ahead <= 0 || ahead > 60) return false;
-	const across = thing.wide ? 0 : Math.max(0, Math.abs(thing.lane * LANE_WIDTH - run.x) - 1.25) / LANE_SPEED;
-	const moving = thing.wide || thing.lane === run.lane ? 0 : REACT_SECONDS;
+	const across = thing.wide ? 0 : Math.max(0, besideOf(run, thing) - 1.25) / LANE_SPEED;
+	const moving = bars(thing, run.lane) ? 0 : REACT_SECONDS;
 	const from = Math.max((ahead - 0.3) / run.speed, across + moving, run.safe);
 	const to = Math.min((ahead + (thing.length || 0.3)) / run.speed, run.turbo, RUN_SECONDS - run.time);
 	// A jump or a slide already begun may carry him past it.
@@ -302,10 +368,10 @@ function canSmash(run, thing) {
 }
 
 /** Leaving a lane just before its hazard arrives is a close call. */
-function dare(run, lane) {
+function dare(run, lane, next) {
 	if (run.safe > 0 || run.turbo > 0) return;
 	for (const thing of run.things) {
-		if (thing.done || thing.length === undefined || thing.wide || thing.lane !== lane) continue;
+		if (thing.done || thing.length === undefined || thing.wide || (thing.series && thing.way) || !bars(thing, lane) || bars(thing, next) || besideOf(run, thing) > 1.25) continue;
 		const left = (thing.at - run.distance) / run.speed;
 		if (left > 0 && left < DARE_SECONDS) thing.dared = true;
 	}
@@ -323,6 +389,8 @@ function layStreet(run) {
 		const arrival = run.time + (run.nextRowAt - run.distance) / Math.max(20, run.level.speed);
 		const level = difficultyAt(arrival);
 		const gap = level.speed * level.rowSeconds;
+		// The fastest he may come: with a turbo, or after a crash that lets the next district begin first.
+		run.pace = difficultyAt(arrival + 1.5).speed * TURBO_SPEED;
 		if (arrival < RUN_SECONDS - CLEAR_SECONDS) layRow(run, run.nextRowAt, gap, level);
 		run.nextRowAt += gap;
 	}
@@ -350,13 +418,32 @@ function layRow(run, at, gap, level) {
 		return;
 	}
 
+	if (!isStop && !landing && random() < level.series) {
+		const moves = oneOf(level.moves).split(' ');
+		const last = at + (moves.length - 1) * SERIES_SECONDS * level.speed;
+		if (run.time + (last - run.distance) / level.speed < RUN_SECONDS - CLEAR_SECONDS) {
+			laySeries(run, at, gap, level, moves, oneOf);
+			return;
+		}
+	}
+
+	// A tower beside the safe lane falls over the other two, or across the safe one: then jump, or find the lane it leaves.
+	if (!isStop && !landing && random() < level.topple) {
+		const over = path === 0;
+		const [lane, span] = random() < 0.5 ? [over ? oneOf([-1, 1]) : -path, 0] : [0, over ? oneOf([-1, 1]) : -path];
+		const tower = Object.assign(addHazard(run, at, lane, 'steamer'), { span });
+		if (!over) layRush(run, [{ ...tower, lane: 0 }], level);
+		layLine(run, path, at, gap, over);
+		return;
+	}
+
 	const side = isStop ? (path !== 0 && random() < 0.55 ? path : random() < 0.5 ? -1 : 1) : 0;
 	const hazards = [];
 	for (const lane of [-1, 0, 1]) {
 		if (lane === path || random() > level.crowd) continue;
 		const hazard = addHazard(run, at, lane, oneOf(random() < 0.5 && !(isStop && lane === side) ? level.block : random() < 0.5 ? level.leap : level.duck));
-		// Oncoming scooters may still change lanes, but never out of the safe one, nor through a neighbour.
-		if (hazard.kind === 'scooter') hazard.from = oneOf([-1, 0, 1].filter((other) => other !== path && Math.abs(other - lane) < 2));
+		// Some may still change lanes, but never out of the safe one, nor through a neighbour.
+		if (SIDLING.includes(hazard.kind)) hazard.from = oneOf([-1, 0, 1].filter((other) => other !== path && Math.abs(other - lane) < 2));
 		hazards.push(hazard);
 		if (hazards.length > 1) for (const each of hazards) delete each.from;
 	}
@@ -377,10 +464,35 @@ function layRow(run, at, gap, level) {
 	layLine(run, path, at, gap);
 }
 
+/** Several moves in a row. What he must jump or slide under bars all three lanes; the row takes the room of as many. */
+function laySeries(run, at, gap, level, moves, oneOf) {
+	const series = { ways: moves.map((move) => ({ leap: 'jump', duck: 'slide', block: 'round' })[move]), broken: false, stood: 0 };
+	let spot = at;
+	moves.forEach((move, step) => {
+		let laid;
+		if (move === 'block') {
+			if (step > 0) run.pathLane = stepAside(run.pathLane, run.random);
+			// Nothing long: the next move follows at once.
+			const short = level.block.filter((kind) => kind !== 'truck');
+			laid = [-1, 0, 1].filter((lane) => lane !== run.pathLane).map((lane) => addHazard(run, spot, lane, oneOf(short)));
+		} else {
+			const kind = oneOf([...level.wide.filter((name) => HAZARDS[name].way === series.ways[step]), ...level[move]]);
+			laid = (HAZARDS[kind].wide ? [0] : [-1, 0, 1]).map((lane) => addHazard(run, spot, lane, kind));
+		}
+		// Three of a kind are heard as one, from the middle.
+		laid.forEach((hazard) => Object.assign(hazard, { series, step, heard: move !== 'block' && hazard.lane !== 0 }));
+		laid[0].closes = step === moves.length - 1;
+		run.things.push({ kind: 'box', lane: run.pathLane, at: move === 'duck' ? spot + 2 : spot, y: move === 'leap' ? 2.5 : 0.8 });
+		if (step < moves.length - 1) spot += SERIES_SECONDS * level.speed;
+	});
+	run.nextRowAt += gap * (moves.length - 1);
+	run.things.push({ kind: 'box', lane: run.pathLane, at: spot + gap * 0.45, y: 0.8 });
+}
+
 /** Hungry owls in a row, one tap after the other. */
 function layWindows(run, at, gap, side, { owls }) {
 	const many = owls - (run.random() < 0.4 ? 1 : 0);
-	for (let i = 0; i < many; i++) run.things.push({ kind: 'window', side, lane: side * 1.85, at: besideLamp(run.start + at + gap * (0.42 + 0.38 * i), side) - run.start, last: i === many - 1 });
+	for (let i = 0; i < many; i++) run.things.push({ kind: 'window', number: run.windows++, side, lane: side * 1.85, at: besideLamp(run.start + at + gap * (0.42 + 0.38 * i), side) - run.start, last: i === many - 1 });
 }
 
 /** A line of boxes leads out of the row along the lane that was safe. */
@@ -402,7 +514,8 @@ function layRush(run, hazards, level) {
 }
 
 function addHazard(run, at, lane, kind) {
-	const hazard = { kind, lane, at, length: 0, ...HAZARDS[kind] };
+	// pace: what its fall or crawl is timed by. Fixed here, so that no change of his speed makes it jump.
+	const hazard = { kind, lane, at, length: 0, pace: run.pace, ...HAZARDS[kind] };
 	run.things.push(hazard);
 	return hazard;
 }

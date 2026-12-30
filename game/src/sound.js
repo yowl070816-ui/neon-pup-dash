@@ -46,7 +46,14 @@ export function createSound() {
 		const glue = squeeze(-20, 3, 0.006, 0.18);
 		const headroom = ctx.createGain();
 		headroom.gain.value = 0.85;
-		out.connect(glue).connect(squeeze(-3, 20, 0.001, 0.08)).connect(headroom).connect(ctx.destination);
+		// Leave quiet sounds untouched. Round off rare overlapping hits above 0.7.
+		const ceiling = ctx.createWaveShaper();
+		ceiling.curve = Float32Array.from({ length: 1025 }, (_, i) => {
+			const x = i / 512 - 1;
+			const over = Math.abs(x) - 0.7;
+			return over <= 0 ? x : Math.sign(x) * (0.7 + 0.095 * Math.tanh(over / 0.095));
+		});
+		out.connect(glue).connect(squeeze(-3, 20, 0.001, 0.08)).connect(headroom).connect(ceiling).connect(ctx.destination);
 
 		pump = ctx.createGain();
 		tint = sieve('lowpass', 16000);
@@ -191,7 +198,36 @@ export function createSound() {
 		if (level >= 3) tone(when, pitch(note + 36), sixteenth * 1.6, { gain: 0.09, bus: pump, pan: 0.3, wet: 0.4 });
 	}
 
+	// Brief directional calls leave a pause before the jump or slide.
+	function near(kind, side = 0) {
+		if (!ctx) return;
+		const t = ctx.currentTime + 0.005;
+		const pan = Math.max(-1, Math.min(1, side)) * 0.42;
+		if (kind === 'steamer') {
+			tone(t, 640, 0.16, { gain: 0.072, to: 960, attack: 0.04, pan });
+			hiss(t, 0.15, { gain: 0.085, from: 920, to: 2200, pan });
+			tone(t + 0.135, 265, 0.18, { gain: 0.115, to: 138, pan });
+			tone(t + 0.135, 590, 0.08, { gain: 0.048, to: 420, pan });
+		} else if (kind === 'crab') {
+			for (const i of [0, 1]) {
+				const snap = t + i * 0.112;
+				hiss(snap, 0.055, { gain: 0.17, from: 3100, to: 1500, pan });
+				tone(snap, 1270 - i * 260, 0.066, { gain: 0.092, to: 640, attack: 0.002, pan });
+			}
+		} else if (kind === 'claw') {
+			tone(t, 980, 0.33, { type: 'sawtooth', gain: 0.055, to: 260, cutoff: 1800, close: 640, attack: 0.065, pan });
+			tone(t + 0.085, 360, 0.23, { gain: 0.046, to: 112, attack: 0.075, pan });
+		} else if (kind === 'roller') {
+			for (let i = 0; i < 5; i++) {
+				const beat = t + i * (0.086 - i * 0.005);
+				tone(beat, 128 + 16 * i, 0.14, { gain: 0.026 + i * 0.018, to: 88, pan });
+				hiss(beat, 0.105, { gain: 0.025 + i * 0.016, from: 550 + i * 180, to: 360, pan });
+			}
+		}
+	}
+
 	const effects = {
+		near: (t, { kind, side }) => near(kind, side),
 		swerve: (t, { side }) => hiss(t, 0.15, { gain: 0.3, from: 700, to: 2600, pan: side * 0.5 }),
 		jump: (t, { ramp }) => {
 			tone(t, 250, ramp ? 0.5 : 0.24, { gain: 0.24, to: ramp ? 1600 : 820 });
@@ -215,8 +251,22 @@ export function createSound() {
 			hiss(t, 0.2, { gain: 0.34, from: 1100, to: 5200, pan: side * 0.3 });
 			tone(t, 380, 0.16, { gain: 0.16, to: 980, pan: side * 0.3 });
 		},
+		/** Three short rhythm cues leading into the perfect throw moment: two dry taps, then a bright chime on beat 3. */
+		beat: (t, { beat, side = 0, fed = 0 }) => {
+			// Stay subtle beneath the music, and soften further once the player has fed six owls.
+			const level = fed >= 6 ? 0.55 : 1;
+			const pan = side * 0.45;
+			if (beat < 3) {
+				const note = beat === 1 ? 24 : 27;
+				tone(t, pitch(note), 0.045, { type: 'triangle', gain: 0.095 * level, to: pitch(note - 5), cutoff: 2800, attack: 0.002, pan });
+				hiss(t, 0.014, { gain: 0.045 * level, from: 3200, pan });
+			} else {
+				tone(t, pitch(36), 0.13, { type: 'sine', gain: 0.13 * level, attack: 0.002, pan, wet: 0.15 });
+				tone(t, pitch(43), 0.085, { type: 'sine', gain: 0.055 * level, attack: 0.002, pan });
+			}
+		},
 		/** A chord that climbs with the combo, and a pleased owl. */
-		deliver: (t, { combo, perfect, side }) => {
+		deliver: (t, { combo, perfect, side, full, off = null }) => {
 			const lift = [0, 3, 5, 7, 10, 12, 12, 12][Math.min(combo, 8) - 1];
 			if (perfect) {
 				// Pop in the centre, then resolve the octave on the owl's side.
@@ -226,11 +276,43 @@ export function createSound() {
 				bell(t + 0.14, 36 + lift, 0.24, 0.48, side * 0.38);
 				tone(t + 0.14, pitch(24 + lift), 0.42, { gain: 0.14, pan: side * 0.38 });
 			} else {
-				for (const note of [0, 7]) bell(t + (note ? 0.045 : 0), 12 + lift + note, 0.24, 0.45, side * 0.4);
-				tone(t, pitch(lift), 0.3, { type: 'sawtooth', gain: 0.13, cutoff: 2400, close: 400, detune: 8 });
+				// Still rewarding when slightly off-beat: early throws feel crisper/faster, late throws slightly warmer/broader.
+				const early = off !== null && off > 0;
+				const late = off !== null && off < 0;
+				const step = early ? 0.028 : late ? 0.068 : 0.045;
+				const length = early ? 0.36 : late ? 0.48 : 0.45;
+				const cutoff = early ? 3000 : late ? 1750 : 2400;
+				bell(t, 12 + lift, 0.24, length, side * 0.4);
+				bell(t + step, 19 + lift, late ? 0.2 : 0.24, length, side * 0.4);
+				tone(t, pitch(lift), 0.3, { type: 'sawtooth', gain: 0.13, cutoff, close: 400, detune: 8 });
 			}
+			if (full) [0, 7, 12].forEach((note, i) => bell(t + 0.16 + i * 0.05, 36 + note, 0.14, 0.34, (i - 1) * 0.35));
 			const reply = t + (perfect ? 0.21 : 0.10);
 			for (const [late, long] of [[0, 0.10], [0.14, 0.24]]) tone(reply + late, 470, long, { type: 'sine', gain: 0.19, to: 390, attack: 0.03, pan: side * 0.6, wet: 0.3 });
+		},
+		/** A brief, light stall signature layered quietly over deliver so every stop feels distinct without adding clutter. */
+		stall: (t, { stall, side = 0, perfect = false }) => {
+			const pan = side * 0.55;
+			const lift = perfect ? 1.18 : 1;
+			const at = t + 0.07;
+			if (stall === 'window') {
+				[36, 43].forEach((note, i) => tone(at + i * 0.055, pitch(note), 0.11, { type: 'sine', gain: 0.05 * lift, attack: 0.004, pan, wet: 0.2 }));
+			} else if (stall === 'noodles') {
+				hiss(at, 0.15, { gain: 0.07 * lift, from: 1800, to: 3200, pan });
+			} else if (stall === 'nest') {
+				hiss(at, 0.085, { gain: 0.048 * lift, from: 4200, to: 2600, pan });
+				tone(at + 0.02, 920, 0.065, { type: 'sine', gain: 0.045 * lift, to: 1320, attack: 0.004, pan });
+			} else if (stall === 'tea') {
+				[420, 540, 660].forEach((freq, i) => tone(at + i * 0.04, freq, 0.042, { type: 'sine', gain: 0.06 * lift, to: freq * 1.7, attack: 0.003, pan }));
+			} else if (stall === 'arcade') {
+				[24, 31, 36].forEach((note, i) => tone(at + i * 0.034, pitch(note), 0.036, { type: 'square', gain: 0.042 * lift, cutoff: 3000, attack: 0.002, pan }));
+			} else if (stall === 'lantern') {
+				tone(at, pitch(31), 0.18, { type: 'sine', gain: 0.055 * lift, attack: 0.025, pan, wet: 0.25 });
+			} else if (stall === 'pagoda') {
+				[40, 45, 48].forEach((note, i) => tone(at + i * 0.045, pitch(note), 0.17, { type: 'sine', gain: 0.046 * lift, attack: 0.003, pan, wet: 0.28 }));
+			} else if (stall === 'letterbox') {
+				[0, 0.048].forEach((delay) => hiss(at + delay, 0.045, { gain: 0.06 * lift, from: 2900, to: 1400, pan }));
+			}
 		},
 		short: (t, { side }) => {
 			hiss(t, 0.14, { gain: 0.3, from: 1500, to: 400, pan: side * 0.5 });
@@ -238,9 +320,15 @@ export function createSound() {
 		},
 		empty: (t) => [0, 0.09].forEach((late) => tone(t + late, 190, 0.07, { type: 'square', gain: 0.1, cutoff: 1100 })),
 		missed: (t) => [0, -2, -5].forEach((note, i) => tone(t + i * 0.09, pitch(12 + note), 0.2, { type: 'square', gain: 0.13, cutoff: 1500 })),
-		close: (t) => {
-			hiss(t, 0.28, { gain: 0.42, from: 5200, to: 700 });
-			bell(t + 0.04, 36, 0.12, 0.25);
+		moves: (t, { many }) => {
+			// One quick step up the scale for every move made.
+			for (let i = 0; i <= many; i++) bell(t + i * 0.055, 24 + [0, 7, 12, 19][i], 0.13, 0.28, (i % 2 ? 0.3 : -0.3));
+			hiss(t, 0.2, { gain: 0.16, from: 2400, to: 7000 });
+		},
+		close: (t, { side = 0 }) => {
+			hiss(t, 0.26, { gain: 0.4, from: 5400, to: 800, pan: side * 0.55 });
+			bell(t + 0.035, 36, 0.13, 0.24, side * 0.45);
+			bell(t + 0.075, 43, 0.09, 0.22, -side * 0.35);
 		},
 		crash: (t) => {
 			hiss(t, 0.5, { gain: 0.95, from: 2600, to: 160, type: 'lowpass' });
@@ -301,6 +389,7 @@ export function createSound() {
 
 	return {
 		wake,
+		near,
 		isMuted: () => muted,
 		play(name, detail = {}) {
 			if (ctx && effects[name]) effects[name](ctx.currentTime + 0.005, detail);

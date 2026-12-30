@@ -65,7 +65,7 @@ export function drawText(ctx, text, x, y, size, options = {}) {
 export function drawDigits(ctx, text, x, y, size, options) {
 	const all = { ...options, face: 'digital' };
 	const alpha = ctx.globalAlpha;
-	ctx.globalAlpha = alpha * 0.13;
+	ctx.globalAlpha = alpha * 0.065;
 	drawText(ctx, text.replace(/\d/g, '8'), x, y, size, { ...all, glow: 0 });
 	ctx.globalAlpha = alpha;
 	return drawText(ctx, text, x, y, size, all);

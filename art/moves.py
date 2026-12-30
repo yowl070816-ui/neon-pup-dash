@@ -99,15 +99,17 @@ def swing(t, period, lag=0.0):
 # ---- one pose: numbers a person would give an actor ----
 
 RIDE = dict(
-    hips=(-0.01, -0.03, 0.425), hips_turn=(-58, 10, 0), spine=(10, 9, 3), chest=(27, 8, 3), neck=(9, -6, -2), head=(12, -8, -6),
+    hips=(-0.01, -0.03, 0.425), hips_turn=(-58, 10, 0), spine=(12, 9, 3), chest=(39, 8, 3), neck=(3, -6, -2), head=(4, -8, -6),
     foot_l=(0.01, 0.31, -66), foot_r=(-0.01, -0.30, -84), lift_l=0.0, lift_r=0.0,
     knee_l=(0.55, 0.85, 0.1), knee_r=(0.95, -0.25, 0.1),
     # Arms as anyone would describe them: the upper arm raised so far from hanging, toward there; the forearm raised so far, toward there.
     # Degrees, seen from his own chest: 0 is straight out to that side, 90 ahead of him, below 0 behind him.
-    arm_l=(54, -6, 50, 10), arm_r=(40, -10, 56, 34),  # both clear of the bag, or from behind he has one arm
+    arm_l=(66, 2, 80, 14), arm_r=(36, -20, 66, 44),  # elbows bent, or short arms look long and limp; both clear of the bag, or from behind he has one arm
     hand_l=(0, 0, 0), elbow_l=(-0.3, -0.5, -1.0), palm_l=(0, 0, 0), hand_r=(0, 0, 0), elbow_r=(0.3, -0.5, -1.0),  # or simply where a hand is and the way its elbow points
     strap_l=0.0, strap_r=0.0, edge_r=0.0,  # how far a paw has gone to the strap on his chest, or to the edge of the board
     board=(0, 0, 0), board_turn=(0, 0, 0), root_turn=(0, 0, 0), root=(0, 0, 0),
+    arms_real=0.9,  # how much of what the skater's arms do goes into his
+    stretch_l=0.0, stretch_r=0.0,  # 1: this arm may go nearly straight, as in a throw
     show=0.0, open_l=0.0, open_r=0.0, jaw=4.0, eyes=1.0, happy=0.0, shock=0.0, ears=(0, 0), tail=(0, 0),
 )
 
@@ -137,6 +139,13 @@ def ridden(base, now, tilt=1.0, much=1.0, **changes):
     return pose(p, board_turn=add(p['board_turn'], -0.5 * lean, 0, lean))
 
 
+# How his arms move: one act, one gesture. They go out, stay there for as long as it matters, and sink back, as a pair and a little after his chest.
+# No swing the other way first, none past the middle afterwards: an act lasts half a second and the next one is waiting, so every extra swing reads as flapping.
+# For the same reason only a little of what the skater's own arms did goes into an act (CALM_ARMS), and not much more into a long ride (EASY_ARMS).
+CALM_ARMS = 0.15
+EASY_ARMS = 0.35
+
+
 # take, from, to, seconds: his turns to one side and the other, as they came
 CRUISE = [('134_15', 0.45, 2.10, 1.60), ('134_03', 0.35, 2.10, 1.45), ('134_08', 1.20, 2.12, 0.95), ('134_02', 1.62, 2.15, 0.85)]
 HURRY = [('134_07', 1.30, 2.45, 1.00), ('134_09', 0.80, 1.64, 0.90)]
@@ -155,35 +164,35 @@ def alive(base, t, period, much=1.0):
 def ride(t):
     """Rolling along, leaning into long turns."""
     look = key(t, (0, 0), (1.25, 0), (1.55, 1), (2.15, 1), (2.45, 0), (length(CRUISE), 0))
-    return ridden(RIDE, medley(t, CRUISE), much=1.35, **alive(RIDE, t, length(CRUISE) / 2), neck=add(RIDE['neck'], 10 * look, 0, 0), head=add(RIDE['head'], 26 * look, 2 * look, -7 * look),
+    return ridden(RIDE, medley(t, CRUISE), much=1.35, arms_real=EASY_ARMS, **alive(RIDE, t, length(CRUISE) / 2), neck=add(RIDE['neck'], 10 * look, 0, 0), head=add(RIDE['head'], 26 * look, 2 * look, -7 * look),
                   eyes=blink(t, 1.32, 2.4), jaw=7 + 3 * swing(t, 0.9), ears=(14 * key(t, (0, 0), (1.6, 0), (1.66, 1), (1.76, -0.4), (1.86, 0), (length(CRUISE), 0)), 3), tail=(16 * swing(t, length(CRUISE) / 4), 0))
 
 
 FAST = pose(
-    hips=(0.0, -0.08, 0.350), hips_turn=(-62, 16, 0), spine=(10, 15, 2), chest=(28, 12, 2), neck=(10, -12, -1), head=(14, -18, -2),
-    foot_l=(0.01, 0.36, -62), foot_r=(-0.01, -0.36, -86), arm_l=(56, -22, 64, 8), arm_r=(47, -26, 68, 22),
+    hips=(0.0, -0.08, 0.350), hips_turn=(-62, 16, 0), spine=(12, 15, 2), chest=(38, 12, 2), neck=(5, -12, -1), head=(7, -18, -2),
+    foot_l=(0.01, 0.36, -62), foot_r=(-0.01, -0.36, -86), arm_l=(66, -6, 86, 14), arm_r=(44, -30, 80, 40),
     open_l=-0.4, open_r=-0.4, jaw=12.0,
 )
 
 
 def fast(t):
-    return ridden(FAST, medley(t, HURRY, 0.3), much=1.25, **alive(FAST, t, length(HURRY, 0.3), 0.7), jaw=12 + 3 * swing(t, 0.65), ears=(3 * swing(t, 0.325), -12), tail=(12 * swing(t, 0.65), 0))
+    return ridden(FAST, medley(t, HURRY, 0.3), much=1.25, arms_real=EASY_ARMS, **alive(FAST, t, length(HURRY, 0.3), 0.7), jaw=12 + 3 * swing(t, 0.65), ears=(3 * swing(t, 0.325), -12), tail=(12 * swing(t, 0.65), 0))
 
 
 def swerve(t, side):
-    """A carve, one part of him after another: eyes, shoulders, weight, arms. The board answers at once, for the player's sake; then it all swings back past the middle."""
+    """A carve, one part of him after another: eyes, shoulders, weight, arms. The board answers at once, for the player's sake; then it all comes back."""
     lean = key(t, (0, 0), (0.08, 24), (0.16, 27), (0.27, 5), (0.35, -9), (0.44, -2), (0.5, 0)) * side
     nose = key(t, (0, 0), (0.06, -20), (0.15, -14), (0.27, 9), (0.37, 4), (0.5, 0)) * side
     look = key(t, (0, 0), (0.05, 0.8), (0.12, 1), (0.22, 0.7), (0.36, 0), (0.5, 0)) * side
-    twist = key(t, (0, 0), (0.07, 0.5), (0.15, 1), (0.31, -0.6), (0.42, -0.15), (0.5, 0)) * side
-    weight = key(t, (0, 0), (0.05, 0.3), (0.13, 1), (0.21, 0.6), (0.33, -0.7), (0.43, -0.2), (0.5, 0)) * side
+    twist = key(t, (0, 0), (0.07, 0.5), (0.16, 1), (0.34, -0.15), (0.5, 0)) * side
+    weight = key(t, (0, 0), (0.05, 0.3), (0.13, 1), (0.21, 0.6), (0.35, -0.25), (0.5, 0)) * side
     low = key(t, (0, 0), (0.11, -0.085), (0.20, -0.05), (0.31, 0.03), (0.41, -0.02), (0.5, 0))
-    arm = key(t, (0, 0), (0.12, 0.3), (0.23, 1), (0.36, 0.1), (0.44, -0.2), (0.5, 0))  # last of all, against the turn
+    arm = key(t, (0, 0), (0.20, 1), (0.29, 0.92), (0.5, 0))  # last of all, against the turn
     take, a, b = ('134_07', 1.50, 2.42) if side > 0 else ('134_08', 1.30, 2.10)
-    outer, inner = np.array((16, 4, 22, -2)) * arm, np.array((4, -12, 10, 6)) * arm  # the arm on the outside of the turn swings out, the other one back
+    outer, inner = np.array((16, 6, 16, 0)) * arm, np.array((6, -8, 8, 4)) * arm  # the arm on the outside of the turn swings out, the other one back
     left, right = (outer, inner) if side > 0 else (inner, outer)
     return pose(
-        real=real(take, a + (b - a) * t / 0.5, 0.8 * float(smoothstep(0.0, 0.14, np.array(t)))), hips=add(RIDE['hips'], 0.055 * weight, 0, low),
+        arms_real=CALM_ARMS, real=real(take, a + (b - a) * t / 0.5, 0.8 * float(smoothstep(0.0, 0.14, np.array(t)))), hips=add(RIDE['hips'], 0.055 * weight, 0, low),
         hips_turn=add(RIDE['hips_turn'], nose * 0.5, 0, 10 * weight), spine=add(RIDE['spine'], -5 * twist, 0, 4 * weight), chest=add(RIDE['chest'], -12 * twist, -60 * low, 5 * weight),
         neck=add(RIDE['neck'], -9 * look, 0, 0), head=add(RIDE['head'], -20 * look, 0, -4 * weight),
         arm_l=tuple(np.array(RIDE['arm_l']) + left), arm_r=tuple(np.array(RIDE['arm_r']) + right), open_l=0.5 * max(0, arm), open_r=0.5 * max(0, arm),
@@ -217,12 +226,12 @@ def jump(t, much=1.0, **changes):
     high = key(t, (0, 0), (0.10, 0.1), (0.28, 1), (0.42, 0.9), (0.56, 0), (1, 0))
     tuck = key(t, (0, 0), (0.08, -0.45), (0.23, 1), (0.36, 0.9), (0.51, -0.35), (0.59, 0), (1, 0)) * much
     down, late_down = landing(t), landing(t - 0.035)
+    wide = key(t, (0, 0), (0.21, 1), (0.42, 0.9), (0.76, 0), (1, 0))  # both arms rise with him and float down after him
     p = dict(
-        real=leap(t), hips=add(RIDE['hips'], 0, -0.03 * tuck, -0.12 * tuck - 0.075 * down), hips_turn=add(RIDE['hips_turn'], 14 * high, 0, 0),
+        arms_real=CALM_ARMS, real=leap(t), hips=add(RIDE['hips'], 0, -0.03 * tuck, -0.12 * tuck - 0.075 * down), hips_turn=add(RIDE['hips_turn'], 14 * high, 0, 0),
         spine=add(RIDE['spine'], -6 * high, -6 * push + 5 * tuck + 4 * down, 0), chest=add(RIDE['chest'], -10 * high, -10 * push + 5 * tuck + 4 * late_down, 0),
         head=add(RIDE['head'], -6 * high, 6 * push - 12 * tuck + key(t, (0, 0), (0.34, 0), (0.50, 7), (0.60, 0), (1, 0)) - 8 * late_down, 0),  # he looks where he will land
-        arm_l=add(RIDE['arm_l'], 20 * high - 14 * push - 8 * down, 2 * high - 12 * push, 38 * high - 18 * push - 12 * late_down, 10 * high),
-        arm_r=add(RIDE['arm_r'], 22 * high - 12 * push - 8 * down, 8 * high - 12 * push, 30 * high - 18 * push - 12 * late_down, 0),
+        arm_l=add(RIDE['arm_l'], 20 * wide, 4 * wide, 24 * wide, 0), arm_r=add(RIDE['arm_r'], 24 * wide, 6 * wide, 26 * wide, -6 * wide),
         board_turn=(0, -16 * push + 9 * high, 0), jaw=5 + 18 * high, ears=(0, -20 * push + 14 * down), open_l=0.9 * high - 0.6 * push, open_r=0.9 * high - 0.6 * push, high=high,
     )
     p.update(changes)
@@ -233,17 +242,18 @@ def grab(t):
     """The board comes up to him, his rear paw takes it by the edge, the other arm goes out."""
     p = jump(t)
     high = p.pop('high')
-    hold = key(t, (0, 0), (0.12, 0), (0.24, 1), (0.42, 1), (0.54, 0), (1, 0))
+    hold = key(t, (0, 0), (0.06, 0), (0.24, 1), (0.40, 1), (0.60, 0), (1, 0))
     return pose(**p | dict(
-        edge_r=hold, open_r=-0.7 * hold, board=(0.02 * hold, 0, 0.15 * hold), board_turn=add(p['board_turn'], -16 * high, 0, -24 * hold), hips=add(p['hips'], -0.03 * hold, -0.02 * hold, 0.03 * hold),
-        spine=add(p['spine'], -10 * hold, 12 * hold, 9 * hold), chest=add(p['chest'], -8 * hold, 12 * hold, 10 * hold), head=add(p['head'], 8 * hold, -14 * hold, -10 * hold), arm_l=add(p['arm_l'], -8 * hold, 0, -26 * hold, -20 * hold),
+        edge_r=hold, open_r=-0.7 * hold, board=(0.02 * hold, 0, 0.19 * hold), board_turn=add(p['board_turn'], -16 * high, 0, -24 * hold), hips=add(p['hips'], -0.03 * hold, -0.02 * hold, 0.01 * hold),
+        spine=add(p['spine'], -10 * hold, 15 * hold, 13 * hold), chest=add(p['chest'], -8 * hold, 12 * hold, 10 * hold), head=add(p['head'], 8 * hold, -14 * hold, -10 * hold), arm_r=RIDE['arm_r'],
     ))
 
 def spin(t):
-    """A full turn."""
+    """A full turn. His paws fly to the straps of the bag, for a body with its arms in turns faster; both arms open again to catch the landing."""
     p = jump(t, root_turn=(360 * float(smoothstep(0.03, 0.56, np.array(t))), 0, 0))
     high = p.pop('high')
-    return pose(**p | dict(head=add(p['head'], 28 * high, 0, 0), arm_l=add(p['arm_l'], -14 * high, -20 * high, -10 * high, 40 * high), arm_r=add(p['arm_r'], -14 * high, -20 * high, -10 * high, 42 * high), open_l=-0.5 * high, open_r=-0.5 * high))  # arms in, as skaters spin
+    tight, wide = key(t, (0, 0), (0.05, 0.1), (0.17, 1), (0.36, 1), (0.52, 0), (1, 0)), key(t, (0, 0), (0.36, 0), (0.56, 1), (0.66, 0.9), (0.95, 0))
+    return pose(**p | dict(head=add(p['head'], 28 * high, 0, 0), strap_l=0.9 * tight, strap_r=0.9 * tight, arm_l=add(RIDE['arm_l'], 18 * wide, 4 * wide, 30 * wide, 6 * wide), arm_r=add(RIDE['arm_r'], 28 * wide, 6 * wide, 34 * wide, -6 * wide), open_l=0.7 * wide - 0.7 * tight, open_r=0.7 * wide - 0.7 * tight))
 
 
 def shuffle(t):
@@ -251,7 +261,7 @@ def shuffle(t):
     clear = max(0.0, key(t, (0, 0), (0.07, 0.2), (0.17, 1), (0.40, 1), (0.50, 0), (1, 0)))  # a curve may swing past 0, his feet may not
     p = jump(t, 0.0, lift_l=0.20 * clear, lift_r=0.22 * clear, board=(0, 0, -0.09 * clear))
     p.pop('high')
-    p.update(hips=add(p['hips'], 0, 0, 0.10 * clear), head=add(p['head'], 0, 10 * clear, 0), arm_l=add(p['arm_l'], 10 * clear, 0, -12 * clear, 0), arm_r=add(p['arm_r'], 14 * clear, 0, -10 * clear, 0),
+    p.update(hips=add(p['hips'], 0, 0, 0.10 * clear), head=add(p['head'], 0, 10 * clear, 0),
              board_turn=(-360 * float(smoothstep(0.10, 0.45, np.array(t))), key(t, (0, 0), (0.07, -16), (0.2, 0), (0.3, 0), (1, 0)), 12 * sin(TAU * min(1, t / 0.5)) * clear))
     return pose(**p)
 
@@ -260,29 +270,30 @@ def slide(t):
     """He drops onto his haunches and drifts: the tail of the board swings out and back, one paw trails over the road, the other arm keeps the balance."""
     down = key(t, (0, 0), (0.09, 1.10), (0.17, 0.96), (0.30, 1.03), (0.50, 0.98), (0.66, -0.10), (0.8, 0))
     drift = key(t, (0, 0), (0.12, 0.2), (0.30, 1), (0.48, 0.45), (0.66, -0.25), (0.8, 0))
-    trail = key(t, (0, 0), (0.10, -0.3), (0.26, 1), (0.42, 0.7), (0.56, 0.2), (0.8, 0))
+    reach, trail = key(t, (0, 0), (0.17, 1), (0.48, 1), (0.8, 0)), key(t, (0, 0), (0.08, 0), (0.28, 1), (0.46, 0.9), (0.8, 0))
+    arm = lambda name, low: tuple(np.array(RIDE[name]) + (np.array(low) - RIDE[name]) * reach)
     to = lambda a, b: tuple(np.array(a) + (np.array(b) - np.array(a)) * down)
     return pose(
-        real=real('134_01', key(t, (0, 1.55), (0.10, 1.98), (0.50, 2.24), (0.66, 2.62), (0.8, 2.85)), 0.95),
+        arms_real=CALM_ARMS, real=real('134_01', key(t, (0, 1.55), (0.10, 1.98), (0.50, 2.24), (0.66, 2.62), (0.8, 2.85)), 0.95),
         hips=add(RIDE['hips'], -0.03 * down - 0.03 * drift, -0.05 * down, -0.09 * down), hips_turn=add(RIDE['hips_turn'], -10 * drift, 0, -5 * drift),
         spine=add(RIDE['spine'], 3 * drift, 5 * drift, -3 * drift), chest=add(RIDE['chest'], 9 * drift, 0, -4 * drift), head=add(RIDE['head'], 2 * drift, -10 * down - 5 * drift, 5 * drift),
-        arm_l=tuple(np.array(to(RIDE['arm_l'], (56, 4, 46, 10))) + np.array((0, -24, 4, -30)) * trail),
+        arm_l=tuple(np.array(arm('arm_l', (56, 4, 46, 10))) + np.array((0, -24, 4, -30)) * trail),
         foot_l=to(RIDE['foot_l'], (0.02, 0.38, -56)), foot_r=to(RIDE['foot_r'], (-0.02, -0.32, -92)),
-        arm_r=tuple(np.array(to(RIDE['arm_r'], (58, 16, 88, 48))) + np.array((6, 0, 8, -14)) * trail),
+        arm_r=tuple(np.array(arm('arm_r', (60, 14, 90, 38))) + np.array((4, 0, 4, -6)) * trail),
         board=(0, 0, -0.05 * down), board_turn=tuple(np.array(to((0, 0, 0), (-6, 0, -6))) + np.array((-13, 0, -5)) * drift), jaw=5 + 10 * down, eyes=1 - 0.35 * down, ears=(0, -30 * down), open_l=0.7 * down, open_r=0.6 * down,
     )
 
 
 def crash(t):
-    """Thrown forward off his feet, arms windmilling, then a shaken head."""
+    """Thrown forward off his feet, both arms round once for balance, then a shaken head."""
     hit = key(t, (0, 0.3), (0.05, 1), (0.16, 0.7), (0.34, 0), (1, 0))
     fly = key(t, (0, 0), (0.12, 1), (0.24, 0.5), (0.36, 0), (1, 0))
     sag = key(t, (0, 0), (0.30, 0), (0.42, 1), (0.60, 0.4), (0.78, -0.1), (0.9, 0))
-    mill = TAU * 2.4 * min(t, 0.62)
-    loose = key(t, (0, 0), (0.05, 1), (0.50, 1), (0.72, 0), (1, 0))
+    mill = TAU * float(smoothstep(0.0, 0.62, np.array(t)))
+    loose = key(t, (0, 0), (0.10, 1), (0.46, 1), (0.80, 0), (1, 0))
     shake = key(t, (0, 0), (0.36, 0), (0.44, 1), (0.7, 0.7), (0.88, 0)) * 26 * swing(t, 0.15)
     hand_l = np.array(RIDE['hand_l']) * (1 - loose) + np.array((-0.52, 0.10 + 0.17 * sin(mill), 0.92 + 0.20 * cos(mill))) * loose
-    hand_r = np.array(RIDE['hand_r']) * (1 - loose) + np.array((0.52, 0.08 + 0.17 * sin(mill + 2.4), 0.92 + 0.20 * cos(mill + 2.4))) * loose
+    hand_r = np.array(RIDE['hand_r']) * (1 - loose) + np.array((0.52, 0.08 + 0.17 * sin(mill + 0.7), 0.92 + 0.20 * cos(mill + 0.7))) * loose
     return pose(
         root_turn=(18 * fly, 0, 0),
         hips=add(RIDE['hips'], 0, 0.10 * hit, 0.16 * fly - 0.12 * sag), hips_turn=add(RIDE['hips_turn'], 10 * hit, 30 * hit + 8 * sag, 12 * swing(t, 0.36) * loose),
@@ -295,41 +306,41 @@ def crash(t):
 
 
 def deliver(t):
-    """They are fed: one paw points on down the road, the other flies up and he grins back over his shoulder."""
+    """They are fed: one paw flies up and he grins back over his shoulder."""
     throw = key(t, (0, 0), (0.05, -0.3), (0.14, 1.05), (0.24, 0.9), (0.44, 0), (1, 0))
     back = key(t, (0, 0), (0.16, 0), (0.34, 1.04), (0.60, 1), (0.82, 0), (1, 0))
     now = real('134_05', key(t, (0, 1.95), (0.22, 2.18), (0.42, 2.52), (0.62, 2.62), (0.85, 2.30)), 0.85)
     now['hips_at'] = now['hop_at']
     return pose(
-        real=now, chest=add(RIDE['chest'], 10 * throw - 12 * back, 8 * throw, 0), neck=add(RIDE['neck'], -26 * back, 0, 0), head=add(RIDE['head'], -56 * back, 0, 5 * back),
-        arm_r=tuple(np.array(RIDE['arm_r']) + np.array((27, 54, 28, 30)) * throw), arm_l=tuple(np.array(RIDE['arm_l']) + np.array((34, 1, 98, 16)) * back),
-        board_turn=(6 * throw, 0, 6 * back), jaw=5 + 26 * back, happy=1.0 if 0.28 < t < 0.72 else 0.0, ears=(0, -10 * throw), tail=(18 * swing(t, 0.18) * back, 0), open_l=0.9 * back, open_r=0.5 * max(0, throw),
+        arms_real=CALM_ARMS, real=now, chest=add(RIDE['chest'], 10 * throw - 12 * back, 8 * throw, 0), neck=add(RIDE['neck'], -26 * back, 0, 0), head=add(RIDE['head'], -56 * back, 0, 5 * back),
+        arm_r=tuple(np.array(RIDE['arm_r']) + np.array((10, 0, 14, 0)) * back), arm_l=tuple(np.array(RIDE['arm_l']) + np.array((34, 1, 98, 16)) * back),
+        board_turn=(6 * throw, 0, 6 * back), jaw=5 + 26 * back, happy=1.0 if 0.28 < t < 0.72 else 0.0, ears=(0, -10 * throw), tail=(18 * swing(t, 0.18) * back, 0), open_l=0.9 * back,
     )
 
 
 def throw(t, side):
-    """A snack flies out to the side: the arm winds across his chest, whips out flat and hangs there a moment, his eyes after it. Only his upper half is used."""
-    wind = key(t, (0, 0), (0.045, 1), (0.12, 0), (0.2, 0), (0.5, 0))
-    out = key(t, (0, 0), (0.05, 0.1), (0.13, 1.04), (0.27, 0.96), (0.42, 0.2), (0.5, 0))
+    """A snack flies out to the side: the arm winds across his chest, whips out and up after it and hangs there a moment, his eyes after it. Only his upper half is used."""
+    wind = key(t, (0, 0), (0.045, 0.55), (0.12, 0), (0.2, 0), (0.5, 0))
+    out = key(t, (0, 0), (0.04, 0.15), (0.11, 1), (0.31, 0.97), (0.5, 0))
     S, O = ('r', 'l') if side > 0 else ('l', 'r')
     mix_ = lambda name, *ways: tuple(np.array(RIDE[name]) + sum((np.array(way) - RIDE[name]) * share for way, share in ways))
     return pose(**{
-        f'arm_{S}': mix_(f'arm_{S}', ((50, 62, 80, 88), wind), ((86, 14, 94, 8), out)), f'arm_{O}': mix_(f'arm_{O}', ((50, -30, 66, 10), out)),
-        f'open_{S}': 1.0 * max(0, out) - 0.7 * max(0, wind), 'spine': add(RIDE['spine'], -7 * side * out + 6 * side * wind, 0, 4 * side * out), 'chest': add(RIDE['chest'], -17 * side * out + 14 * side * wind, 0, 6 * side * out),
+        f'arm_{S}': mix_(f'arm_{S}', ((50, 62, 80, 88), wind), ((96, 10, 118, 2), out)), f'arm_{O}': mix_(f'arm_{O}', ((62, -8, 80, 8), out)),
+        f'stretch_{S}': out, f'open_{S}': 1.0 * max(0, out) - 0.7 * max(0, wind), 'spine': add(RIDE['spine'], -7 * side * out + 6 * side * wind, 0, 4 * side * out), 'chest': add(RIDE['chest'], -17 * side * out + 14 * side * wind, 0, 6 * side * out),
         'neck': add(RIDE['neck'], -12 * side * out, 0, 0), 'head': add(RIDE['head'], -34 * side * out, -2 * out, 3 * side * out), 'jaw': 5 + 20 * max(0, out), 'ears': (12 * side * out, -10 * out),
     })
 
 
 def pump(t):
-    """Yes! A fist drawn down past his ribs, twice."""
-    pull = key(t, (0, 0), (0.12, -1), (0.24, 1), (0.36, -0.7), (0.48, 1), (0.62, 0.5), (0.9, 0))
-    on = key(t, (0, 0), (0.12, 1), (0.52, 1), (0.80, 0), (0.9, 0))
+    """Yes! A fist drawn down past his ribs."""
+    pull = key(t, (0, 0), (0.17, -1), (0.34, 1), (0.58, 0.9), (0.9, 0))
+    on = key(t, (0, 0), (0.16, 1), (0.56, 1), (0.9, 0))
     down = max(0.0, pull)
     return pose(
         hips=add(RIDE['hips'], 0, 0, -0.06 * pull * on), hips_turn=add(RIDE['hips_turn'], -6 * on, 0, 0), spine=add(RIDE['spine'], -5 * on, 7 * pull, 0), chest=add(RIDE['chest'], -8 * on, 8 * pull, 5 * down),
         neck=add(RIDE['neck'], -10 * on, 0, 0), head=add(RIDE['head'], -22 * on, -10 * on + 9 * pull, 0),
         arm_r=tuple(np.array(RIDE['arm_r']) + (np.array((27, 50, 86, 48)) + np.array((-26, -46, -22, 0)) * (pull + 1) / 2) * on), open_r=-1.0 * on,
-        arm_l=tuple(np.array(RIDE['arm_l']) + np.array((2, -4, 14, 12)) * on), open_l=-0.4 * on,
+        arm_l=tuple(np.array(RIDE['arm_l']) + np.array((6, -2, 6, -6)) * on), open_l=-0.4 * on,
         board_turn=(-5 * on, -3 * pull, 3 * on), jaw=5 + 22 * down, happy=1.0 if 0.2 < t < 0.7 else 0.0, ears=(0, 14 * pull), tail=(20 * swing(t, 0.2) * on, 0),
     )
 
@@ -340,30 +351,32 @@ def hitch(t):
     heave = key(t, (0, 0), (0.24, 0), (0.34, -1), (0.46, 1), (0.58, -0.35), (0.70, 0), (1.0, 0))
     return pose(
         hips=add(RIDE['hips'], 0, -0.02 * hold, 0.05 * hold + 0.035 * heave), spine=add(RIDE['spine'], 0, 2 * hold - 5 * heave, 0), chest=add(RIDE['chest'], 0, 4 * hold - 7 * heave, 0), head=add(RIDE['head'], -10 * hold, -6 * hold + 7 * heave, 0),
-        strap_l=hold, open_l=-0.6 * hold, open_r=0.4 * hold, arm_r=add(RIDE['arm_r'], 14 * hold - 5 * heave, 6 * hold, 14 * hold - 9 * heave, -16 * hold), board_turn=(0, -2 * heave, 0), jaw=6 + 6 * hold, ears=(0, -10 * heave), tail=(12 * swing(t, 0.33) * hold, 0),
+        strap_l=hold, open_l=-0.6 * hold, open_r=0.4 * hold, arm_r=add(RIDE['arm_r'], 14 * hold, 6 * hold, 14 * hold, -16 * hold), board_turn=(0, -2 * heave, 0), jaw=6 + 6 * hold, ears=(0, -10 * heave), tail=(12 * swing(t, 0.33) * hold, 0),
     )
 
 def whew(t, side):
-    """That was close: he sways away from it and looks after it."""
-    stare = key(t, (0, 0), (0.06, 0.3), (0.16, 1), (0.38, 1), (0.62, 0), (0.8, 0))
-    flinch = key(t, (0, 0), (0.07, 1), (0.20, 0.7), (0.40, 0), (0.8, 0))
+    """That was close: he sways away from it and looks after it, then breathes out: ears, shoulders, arms, all of him sinks."""
+    stare = key(t, (0, 0), (0.05, 0.4), (0.12, 1), (0.24, 0.9), (0.42, 0), (0.9, 0))
+    flinch = key(t, (0, 0), (0.07, 1), (0.16, 0.8), (0.30, 0), (0.9, 0))
+    ward = key(t, (0, 0), (0.11, 1), (0.18, 0.95), (0.38, -0.35), (0.60, -0.35), (0.9, 0))
+    sigh = key(t, (0, 0), (0.16, 0), (0.36, 1), (0.60, 1), (0.9, 0))
     take, a, b = ('134_15', 0.35, 1.45) if side < 0 else ('134_09', 0.75, 1.60)
-    return ridden(RIDE, real(take, a + (b - a) * t / 0.8), much=1.3, hips=add(RIDE['hips'], -0.04 * side * flinch, 0, -0.05 * flinch), neck=add(RIDE['neck'], -20 * side * stare, 0, 0),
-                  head=add(RIDE['head'], -42 * side * stare, 3 * stare, 5 * side * stare), jaw=5 + 18 * flinch, happy=1.0 if t > 0.40 else 0.0, ears=(0, 34 * flinch), tail=(0, 30 * flinch), open_l=0.9 * flinch, open_r=0.9 * flinch, arm_l=add(RIDE['arm_l'], 8 * flinch, 2 * flinch, 40 * flinch, 22 * flinch), arm_r=add(RIDE['arm_r'], 12 * flinch, 4 * flinch, 40 * flinch, 14 * flinch))
+    return ridden(RIDE, real(take, a + (b - a) * t / 0.9), much=1.3, arms_real=CALM_ARMS, hips=add(RIDE['hips'], -0.04 * side * flinch, 0, -0.02 * flinch - 0.095 * sigh), spine=add(RIDE['spine'], 0, 10 * sigh - 4 * flinch, 0), chest=add(RIDE['chest'], 0, 15 * sigh - 8 * flinch, 0), neck=add(RIDE['neck'], -20 * side * stare, 0, 0),
+                  head=add(RIDE['head'], -42 * side * stare, 3 * stare + 12 * sigh, 5 * side * stare), jaw=5 + 18 * flinch + 9 * sigh, happy=1.0 if 0.28 < t < 0.82 else 0.0, ears=(0, 46 * sigh - 14 * flinch), tail=(0, 30 * flinch + 16 * sigh), open_l=0.9 * flinch, open_r=0.9 * flinch, arm_l=add(RIDE['arm_l'], 16 * ward, 2 * ward, 52 * ward, 14 * ward), arm_r=add(RIDE['arm_r'], 30 * ward, 4 * ward, 64 * ward, 2 * ward))
 
 
 def howl(t):
     """The combo is full: down into the knees, then up on the tail of the board, his nose to the moon. In profile, or nobody behind would know."""
     load = key(t, (0, 0), (0.12, 1), (0.24, -0.1), (0.4, 0), (1.15, 0))
     up = key(t, (0, 0), (0.12, 0), (0.28, 1.08), (0.38, 1), (0.88, 1), (1.05, 0), (1.15, 0))
-    punch = key(t, (0, 0), (0.14, -0.4), (0.27, 1), (0.42, 0.55), (0.54, 1), (0.68, 0.55), (0.80, 1), (1.02, 0), (1.15, 0))
+    punch = key(t, (0, 0), (0.10, 0), (0.29, 1), (0.82, 0.96), (1.12, 0), (1.15, 0))
     shake = swing(t, 0.13) * up
     low = key(t, (0, 0), (0.10, 1), (0.46, 1), (0.66, 0.45), (0.80, 0.5), (0.90, 0.9), (1.15, 0))  # his tail, while his arm swings up past it and comes down again
     return pose(
         hips=add(RIDE['hips'], 0, -0.10 * up, -0.14 * load + 0.03 * up), hips_turn=add(RIDE['hips_turn'], 0, 14 * load - 6 * up, 0),
         spine=add(RIDE['spine'], 8 * up, 14 * load - 5 * up, -7 * up), chest=add(RIDE['chest'], 14 * up, 12 * load - 6 * up, 1.5 * shake),
         neck=add(RIDE['neck'], 26 * up, 6 * load, 10 * up), head=add(RIDE['head'], 46 * up, 8 * load + 4 * up, 15 * up + 1.5 * shake),
-        arm_l=tuple(np.array(RIDE['arm_l']) + np.array((56, 7, 102, 16)) * max(0, punch) - np.array((8, 0, 0, 0)) * max(0, -punch)),
+        arm_l=tuple(np.array(RIDE['arm_l']) + np.array((56, 7, 102, 16)) * max(0, punch)),
         arm_r=tuple(np.array(RIDE['arm_r']) + np.array((3, -30, 50, 52)) * up), open_r=-1.0 * max(0, up),
         board_turn=(0, -17 * up + 5 * load, 2 * shake), board=(0, 0, 0.05 * up), jaw=5 + 32 * up, happy=1.0 if 0.2 < t < 1.0 else 0.0, ears=(0, -26 * up + 14 * load), tail=(24 * swing(t, 0.19) * up, -10 * up + 45 * low), open_l=-0.9 * max(0, punch),
     )
@@ -372,22 +385,22 @@ def howl(t):
 def push(t):
     """One long stride to go faster: his back foot leaves the board, treads the air behind it, and comes home."""
     now = real('134_02', key(t, (0, 0.42), (1.15, 1.72)), 1.0)
-    p = ridden(RIDE, now, tilt=0.5, step=1.0, jaw=8.0, ears=(0, -8), open_l=-0.4, open_r=-0.4)
+    p = ridden(RIDE, now, tilt=0.5, step=1.0, arms_real=0.45, jaw=8.0, ears=(0, -8), open_l=-0.4, open_r=-0.4)
     return p
 
 
 def surf(t):
     """Nothing in the way: arms out, rocking the board from edge to edge."""
     on = key(t, (0, 0), (0.2, 1), (0.9, 1), (1.1, 0))
-    return ridden(RIDE, real('134_15', 0.30 + 1.3 * t / 1.1), much=1.6, tilt=1.3, board_turn=(0, 0, 9 * swing(t, 0.55) * on), jaw=5 + 14 * on, happy=1.0 if 0.2 < t < 0.95 else 0.0, tail=(15 * swing(t, 0.44) * on, 0), open_l=0.6 * on, open_r=0.6 * on, arm_l=add(RIDE['arm_l'], 12 * on, 2 * on, 32 * on, 8 * on), arm_r=add(RIDE['arm_r'], 22 * on, 4 * on, 28 * on, -12 * on))
+    return ridden(RIDE, real('134_15', 0.30 + 1.3 * t / 1.1), much=1.6, tilt=1.3, arms_real=0.3, board_turn=(0, 0, 9 * swing(t, 0.55) * on), jaw=5 + 14 * on, happy=1.0 if 0.2 < t < 0.95 else 0.0, tail=(15 * swing(t, 0.44) * on, 0), open_l=0.6 * on, open_r=0.6 * on, arm_l=add(RIDE['arm_l'], 12 * on, 2 * on, 32 * on, 8 * on), arm_r=add(RIDE['arm_r'], 22 * on, 4 * on, 28 * on, -12 * on))
 
 
-HOT = pose(FAST, hips=(0.0, -0.06, 0.365), arm_l=(66, 0, 76, 8), open_l=0.4, arm_r=(58, -8, 78, 16), open_r=0.4, jaw=20.0)
+HOT = pose(FAST, hips=(0.0, -0.06, 0.365), arm_l=(72, 0, 94, 14), open_l=0.4, arm_r=(54, -20, 90, 30), open_r=0.4, jaw=20.0)
 
 
 def hot(t):
     """Riding with a full combo: wide turns, his arms out like a surfer's, nothing can touch him."""
-    return ridden(HOT, medley(t, SURF, 0.3), much=1.5, jaw=20 + 5 * swing(t, 0.7), ears=(0, -16), tail=(22 * swing(t, 0.42), -8))
+    return ridden(HOT, medley(t, SURF, 0.3), much=1.5, arms_real=EASY_ARMS, jaw=20 + 5 * swing(t, 0.7), ears=(0, -16), tail=(22 * swing(t, 0.42), -8))
 
 
 STAND = pose(
@@ -426,22 +439,22 @@ def cheer(t):
 
 
 def gloat(t):
-    """Nothing can stop a turbo, so he does not even look: back to the road, a paw in the air, laughing at us."""
+    """Nothing can stop a turbo, so he does not even look: back to the road, one paw in the air, the other wide open, laughing at us."""
     s, beat, up = swing(t, 1.2), swing(t, 0.6), abs(sin(TAU * t / 1.2))
     return pose(
         STAND, hips=(0.035 * s, -0.02, 0.475 + 0.05 * up), hips_turn=(20 + 6 * s, 2, 4 * s), spine=(10, -4, -3 * s), chest=(20 + 3 * s, -6, -4 * s), neck=(-14, -2, 0), head=(-32 + 5 * s, -5, 8 * s - 3),
         arm_l=(98 + 16 * up, 44, 150 + 14 * up, 44), palm_l=(0, 0, 8 * beat), show=1.0,
-        strap_r=1.0, open_r=-0.6, board_turn=(90, 4 * s, 0),
+        arm_r=(58 + 6 * up, 4, 98 + 10 * up, 22), board_turn=(90, 4 * s, 0),
         jaw=24 + 7 * up, happy=1.0, ears=(0, -14 * up), tail=(62 + 14 * swing(t, 0.3), 2),
     )
 
 
 def sorry(t):
-    """A bad night: ears down, both paws on the straps, a sigh."""
+    """A bad night: ears down, shoulders up, both paws open. What can you do?"""
     s, sigh = swing(t, 3), swing(t, 3, 0.2)
     return pose(
         STAND, hips=(0.04 * s, -0.01, 0.51 + 0.008 * sigh), hips_turn=(12, 2, 4 * s), spine=(6, 6 - 2 * sigh, -2 * s), chest=(12, 7 - 3 * sigh, -3 * s), neck=(-10, -4, 0),
-        head=(-24 + 5 * s, -5 + 4 * sigh, 11), strap_l=1.0, strap_r=1.0, open_l=-0.6, open_r=-0.6,
+        head=(-24 + 5 * s, -5 + 4 * sigh, 11), arm_l=(40 + 3 * sigh, -8, 104 + 5 * sigh, 24), arm_r=(36 + 3 * sigh, -8, 94 + 5 * sigh, 28), palm_l=(0, 0, 3 * s), show=1.0,
         jaw=8.0, eyes=min(0.72, blink(t, 1.0, 2.5)), ears=(0, 44), board_turn=(90, 2 * s, 0), board=(0, 0, 0.01 * sigh), tail=(5 * s, 26),
     )
 
@@ -452,7 +465,7 @@ CLIPS = {  # name: (choreography, seconds, loops)
     'grab': (grab, 0.95, False), 'spin': (spin, 0.95, False), 'shuffle': (shuffle, 0.95, False),
     'slide': (slide, 0.8, False), 'crash': (crash, 0.9, False), 'deliver': (deliver, 0.85, False),
     'throwL': (lambda t: throw(t, -1), 0.5, False), 'throwR': (lambda t: throw(t, 1), 0.5, False),
-    'pump': (pump, 0.9, False), 'hitch': (hitch, 1.0, False), 'whewL': (lambda t: whew(t, -1), 0.8, False), 'whewR': (lambda t: whew(t, 1), 0.8, False),
+    'pump': (pump, 0.9, False), 'hitch': (hitch, 1.0, False), 'whewL': (lambda t: whew(t, -1), 0.9, False), 'whewR': (lambda t: whew(t, 1), 0.9, False),
     'howl': (howl, 1.15, False), 'push': (push, 1.15, False), 'surf': (surf, 1.1, False), 'hot': (hot, length(SURF, 0.3), True),
     'title': (title, 4.0, True), 'cheer': (cheer, 1.4, True), 'gloat': (gloat, 1.2, True), 'sorry': (sorry, 3.0, True),
 }
@@ -588,8 +601,7 @@ def between(a, b, k):
 
 
 UPPER, FORE = (float(np.linalg.norm(AT[b][0] - AT[a][0])) for a, b in (('armL1', 'armL2'), ('armL2', 'handL')))
-REAL = 0.9  # how much of what the skater's arms do goes into his
-STRAP = vec(0.215, 0.330, 0.815)  # where a paw holds a strap
+STRAP = vec(0.185, 0.285, 0.850)  # where a paw holds a strap
 
 
 def hanging(raised, toward, side):
@@ -597,13 +609,13 @@ def hanging(raised, toward, side):
     return vec((1 if side == 'r' else -1) * sin(a) * cos(b), sin(a) * sin(b), -cos(a))
 
 
-def pointing(arm, side, now):
-    """Which way upper arm and forearm point, seen from his chest: as the pose says, and on top of it whatever the skater's own did."""
+def pointing(arm, side, now, much):
+    """Which way upper arm and forearm point, seen from his chest: as the pose says, and on top of it so `much` of what the skater's own did."""
     out = []
     for part, raised, toward, most in (('upper', arm[0], arm[1], 66), ('fore', arm[2], arm[3], 104)):
         way = hanging(raised, toward, side)
         if now:
-            way = norm(way + now[f'{part}_{side}_at'] * REAL)
+            way = norm(way + now[f'{part}_{side}_at'] * much)
             # He throws his arms up to keep his balance. On a small round pup that is a surrender: they only come near this.
             most = max(most, raised + 8)
             up = math.degrees(math.acos(np.clip(-way[2], -1, 1)))
@@ -729,7 +741,8 @@ def solve(p):
                 foot = about(norm(axle), math.degrees(math.asin(min(1.0, np.linalg.norm(axle)))) * limp) @ foot
         hang(f'foot{S}', foot)
 
-    found = p['found'] = {}  # where each arm ended up, for steady() to smooth
+    found = p['found'] = {}  # how each arm reaches from its shoulder, for steady() to smooth
+    paws = p['paws'] = {}  # and where in his ride the paw is
     told = p.get('arms') or {}
 
     def turn_arm(S, paw, known=None):
@@ -749,29 +762,36 @@ def solve(p):
         hang(f'clav{S}', R['chest'] @ about(vec(0, 0, s), 12 * way[1]) @ about(vec(0, -s, 0), 21 * float(smoothstep(35, 120, np.array(raised)))))
         return X[f'clav{S}'] + R[f'clav{S}'] @ (AT[f'arm{S}1'][0] - AT[f'clav{S}'][0])
 
-    def beside_bag(hand, shoulder, s):
-        """A paw is where the one riding behind him can see it: past the side of the bag, and that near side comes round when he turns."""
+    def shoulder_at(S, s):
+        hang(f'clav{S}', R['chest'])
+        return X[f'clav{S}'] + R[f'clav{S}'] @ (AT[f'arm{S}1'][0] - AT[f'clav{S}'][0])
+
+    def beside_bag(hand, shoulder, s, most):
+        """A paw is where the one riding behind him can see it: past the side of the bag, and that near side comes round when he turns. But never at the cost of a straight elbow."""
         corners = X['pack'] + (PACK + np.array([(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * PACK_HALF - AT['pack'][0]) @ R['pack'].T
         side = max(s * (corners - X['root']) @ base[:, 0]) + 0.11
         short = 0.05 * math.log1p(math.exp((side - s * (hand - X['root']) @ base[:, 0]) / 0.05))
         to = hand + base @ vec(s * short, 0, -0.25 * short) - shoulder
         far = np.linalg.norm(to)
-        return shoulder + to * min(1.0, 0.94 * (UPPER + FORE) / far)
+        return shoulder + to * min(1.0, most / far)
 
     # The way his chest looks, seen from above: his arms go with it.
     look = base.T @ R['chest'] @ vec(0, 1, 0)
     ahead = base @ yaw(math.degrees(math.atan2(-look[0], look[1])))
     for side in 'lr':
         S, s = side.upper(), 1 if side == 'r' else -1
+        most = (0.88 + 0.11 * float(np.clip(p[f'stretch_{side}'], 0, 1))) * (UPPER + FORE)
         if p[f'arm_{side}']:
-            upper, fore = pointing(p[f'arm_{side}'], side, now)
+            upper, fore = pointing(p[f'arm_{side}'], side, now, p['arms_real'])
             shoulder = shoulder_of(S, s, R['chest'].T @ ahead @ upper)
             hand, pole = shoulder + ahead @ (upper * UPPER + fore * FORE), ahead @ (upper + vec(0, -0.05, -0.05))
-            if now:
-                hand = beside_bag(hand, shoulder, s)
+            far = max(most, np.linalg.norm(upper * UPPER + fore * FORE)) if p['show'] else most
+            if not p['show']:
+                hand = beside_bag(hand, shoulder, s, most)
         else:
             hand, pole = X['root'] + base @ np.array(p[f'hand_{side}'], float), base @ np.array(p[f'elbow_{side}'], float)
-        holds = p[f'strap_{side}'], p['edge_r'] if side == 'r' else 0.0
+            far = max(most, np.linalg.norm(hand - shoulder_at(S, s)))
+        holds = float(np.clip(p[f'strap_{side}'], 0, 1)), float(np.clip(p['edge_r'], 0, 1)) if side == 'r' else 0.0  # a curve may swing past its ends, a grip may not
         on_strap = X['chest'] + R['chest'] @ (STRAP * (s, 1, 1) - AT['chest'][0])
         on_edge = X['board'] + R['board'] @ vec(0.255, -0.06, 0.055)
         for hold, place, elbow in ((holds[0], on_strap, R['chest'] @ vec(1.0 * s, 0.35, -0.30)), (holds[1], on_edge, ahead @ vec(0.7 * s, -0.5, 0.1))):
@@ -779,11 +799,14 @@ def solve(p):
         pole = norm(pole)
         sunk = 0.0
         if S in told:
-            hand, pole = X['root'] + base @ told[S][0], base @ told[S][1]
+            hand, pole = shoulder_at(S, s) + base @ told[S][0], base @ told[S][1]
+        # Dodging head, belly or bag may move his arm, not pull it straight.
+        far = min(0.998 * (UPPER + FORE), far + (UPPER + FORE - far) * max(holds))
         for _ in range(24):
             hang(f'clav{S}', R['chest'])
             limb(f'arm{S}1', f'arm{S}2', f'hand{S}', hand, pole, vec(0, -1, 0))
-            shoulder_of(S, s, R['chest'].T @ norm(X[f'arm{S}2'] - X[f'arm{S}1']))
+            shoulder = shoulder_of(S, s, R['chest'].T @ norm(X[f'arm{S}2'] - X[f'arm{S}1']))
+            hand = shoulder + (base @ told[S][0] if S in told else (hand - shoulder) * min(1.0, far / np.linalg.norm(hand - shoulder)))
             wrist = limb(f'arm{S}1', f'arm{S}2', f'hand{S}', hand, pole, vec(0, -1, 0))
             if S in told:
                 break
@@ -800,7 +823,8 @@ def solve(p):
             sunk += sink
             hand = wrist + way - vec(0, 0, sink)
         line = norm(wrist - X[f'arm{S}1'])
-        found[S] = base.T @ (wrist - X['root']), base.T @ (pole - line * (pole @ line))
+        found[S] = base.T @ (wrist - X[f'arm{S}1']), base.T @ (pole - line * (pole @ line))
+        paws[S] = base.T @ (wrist - X['root'])
         fore = R[f'arm{S}2']
         # A loose paw: its palm half to his side and half to the ground, as far as a forearm turns.
         axis = fore @ norm(AT[f'hand{S}'][0] - AT[f'arm{S}2'][0])
@@ -898,7 +922,7 @@ def trailing(poses, loops):
     late_by = (0.3, 1.0, 1.5, 2.0, 1.0)  # frames: wrist, index, middle, ring, thumb
     speeds = {}
     for S in 'LR':
-        place = np.array([p['found'][S][0] for p in poses])
+        place = np.array([p['paws'][S] for p in poses])
         ends = (place[[-2]], place[[1]]) if loops else (place[[0]], place[[-1]])
         speed = smooth(np.gradient(np.concatenate([ends[0], place, ends[1]]), axis=0)[1:-1] * FPS, loops, 1.0)
         at = np.arange(n)[:, None] - np.array(late_by)
