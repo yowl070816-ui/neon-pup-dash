@@ -3,7 +3,7 @@ import { drawInstances, drawInto, dropTarget, loadArrays, loadPicture, lookAt, m
 import { createPupMoves } from './pupMoves.js';
 import { SHOP_KINDS } from './dodgeThrowSmash.js';
 import { Instances, STANDING, createStreet } from './street.js';
-import { RUSH, SLOT_COLORS, lookOf, scaled } from './palette.js';
+import { RUSH, SLOT_COLORS, lookOf, mix, scaled } from './palette.js';
 import * as glsl from './shaders.js';
 
 const KEY_FROM = unit([-0.42, -0.62, 0.86]);
@@ -224,9 +224,9 @@ export async function createStage(canvas, onProgress = () => {}) {
 			const { view, bend, run, time, dt, distance, index, fade, sprint, width, height, quality } = scene;
 			fit(width, height, quality);
 			const look = lookOf(index, fade);
-			street.lay({ look, distance, time, sprint, gates: scene.gates });
+			street.lay({ look, distance, time, gates: scene.gates });
 			if (scene.playing) {
-				street.layRun(run, time, scene.hits, scene.hand);
+				street.layRun(run, time, scene.hits, scene.hand, sprint);
 				if (scene.crew) street.layCrew({ ...scene.crew, time, dt, run, bag: move.bag, crown: move.crown, sprites });
 				if (scene.finishAt) street.layWelcome(scene.finishAt - distance, run.fed, time);
 			}
@@ -244,8 +244,8 @@ export async function createStage(canvas, onProgress = () => {}) {
 				uTop: scaled(look.top, 0.8), uMiddle: scaled(look.middle, 0.75), uLow: scaled(look.low, 0.7),
 				uFogDepth: 0.018, uStreet: streetLight.texture, uShadow: shadow.texture, uShadowView: shadowView,
 				uSignA: look.signs[0], uSignB: look.trims[0], uRimColor: plus(scaled(look.edges[0], 1.4), RUSH, scene.turbo * 4),
-				uEdgeA: sprint ? [1, 0.55, 0.08] : look.edges[0], uEdgeB: sprint ? [1, 0.55, 0.08] : look.edges[1], uLine: sprint ? [1, 0.7, 0.2] : [0.75, 0.8, 1],
-				uSprint: sprint ? 1 : 0, uCalm: scene.playing ? 1 : 0.3, uDusk: scene.dusk, uPupX: scene.pup.x, uAloft: scene.pup.aloft ? 1 : 0, uMoon: unit(scene.moon), uMoonSize: scene.moonSize,
+				uEdgeA: mix(look.edges[0], [1, 0.55, 0.08], sprint), uEdgeB: mix(look.edges[1], [1, 0.55, 0.08], sprint), uLine: mix([0.75, 0.8, 1], [1, 0.7, 0.2], sprint),
+				uSprint: sprint, uCalm: scene.playing ? 1 : 0.3, uDusk: scene.dusk, uPupX: scene.pup.x, uAloft: scene.pup.aloft ? 1 : 0, uMoon: unit(scene.moon), uMoonSize: scene.moonSize,
 			};
 
 			gl.disable(gl.BLEND);

@@ -38,7 +38,7 @@ Then open http://127.0.0.1:4173. It needs Node 22.18 or newer and nothing else: 
 - The street is alive: screens change their adverts, signs light letter by letter, lanterns and awnings sway, steam rises from the drains, holograms turn overhead, and trains and flying cars cross the skyline. Every 15 seconds it changes district and speeds up. In the last 10 seconds the light turns gold and everything counts double, and the owls wait at the finish.
 - Five ranks, from OH PUPS! to LEGEND!: the last screen shows how far the next one is. The best score stays in the browser.
 
-![Wonton lands a dive in the middle of the street: two bull-faced trucks and a wasp scooter fly up before him, SMASH x3, and the four owls who carried him cheer over the kerbs](screenshots/2-gameplay.jpg)
+![Wonton lands a dive in the middle of the street: two bull-faced trucks and a wasp scooter fly up before him, DIVE SMASH x3, and the four owls who carried him cheer over the kerbs](screenshots/2-gameplay.jpg)
 
 ## How it is made
 

@@ -18,8 +18,8 @@ const LOOKS = [
 		top: '#4a1450', middle: '#b83c74', low: '#ff9468', haze: '#c4587c', ambient: '#94487c', key: '#ffd8b0', edges: ['#ff9ec8', '#ff9ec8'],
 		signs: ['#e070d8', '#b478ff', '#f088b8', '#9088ff'], trims: ['#8ad0ff', '#ffe0b0', '#d45cff', '#ffc0d8'],
 	},
-	{ // The final sprint: the sun is up behind the last gate
-		top: '#5c2c58', middle: '#e07848', low: '#ffd070', haze: '#e08c58', ambient: '#a86c60', key: '#ffe4b0', edges: ['#ffb060', '#ffb060'],
+	{ // The final sprint: the sun is up behind the last gate, while road shadows stay cool so hazards and boxes pop
+		top: '#5c2c58', middle: '#e07848', low: '#ffd070', haze: '#d28058', ambient: '#5a4a78', key: '#ffe4b0', edges: ['#ffb060', '#ffb060'],
 		signs: ['#f08c60', '#d078c0', '#ffa860', '#b07cf0'], trims: ['#ffe0b0', '#8ad0ff', '#ffb070', '#ffc0d8'],
 	},
 ];

@@ -290,8 +290,11 @@ def raglan(p):
 def side_panel(p, arm, far, up):
     """How far inside the dark panel that runs from the hem up his side into the armpit, and on along the underside of the sleeve to a point at the elbow."""
     onto = smoothstep(0.02, 0.75, arm)
-    low = smoothstep(0.80, 0.53, p[:, 2])  # behind, its edge slants forward on the way down
-    beside_him = 0.118 - 0.036 * low - np.abs(p[:, 1] - 0.018 - 0.022 * low) - 1.5 * np.maximum(0, p[:, 2] - 0.80)
+    z, y = p[:, 2], p[:, 1]
+    # Wide only in the armpit: below it, the edge behind turns forward, so that his back stays bright and the band runs right across it.
+    before = 0.136 - 0.030 * smoothstep(0.80, 0.53, z) - y
+    behind = 0.100 - 0.092 * smoothstep(0.825, 0.765, z) + y
+    beside_him = np.minimum(before, behind) - 1.5 * np.maximum(0, z - 0.80)
     shoulder = AT['armR1'][0]
     over = (np.abs(p[:, 0]) - shoulder[0]) * up[0] + (p[:, 2] - shoulder[2]) * up[2]
     under_arm = 0.115 * (1 - smoothstep(0.050, 0.180, far)) - 0.015 - 0.085 * np.arctan2(np.abs(p[:, 1]), -over)

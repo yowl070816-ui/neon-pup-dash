@@ -1,8 +1,8 @@
 // Neon Pup Dash: title -> 60-second run -> game over -> restart. Joins the parts:
 // dodgeThrowSmash.js has the rules, stage.js draws the 3D street, titleHudGameOver.js the words and numbers over it.
-import { AIM, LANE_WIDTH, MAX_COMBO, bars, besideLamp, dangerAhead, hash, nearestLane, nextToSmash, scoreOf, shopAt, startRun, steer, stepRun } from './dodgeThrowSmash.js';
+import { AIM, LANE_WIDTH, MAX_COMBO, THROW_SECONDS, bars, besideLamp, hash, nearestLane, nextToSmash, scoreOf, shopAt, startRun, steer, stepRun } from './dodgeThrowSmash.js';
 import { RUN_SECONDS, difficultyAt } from './risingDifficulty.js';
-import { SCORE_SETTLED, drawBanner, drawDanger, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen } from './titleHudGameOver.js';
+import { SCORE_SETTLED, drawBanner, drawDanger, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen, quietWords } from './titleHudGameOver.js';
 import { createStage } from './stage.js';
 import { listenForMoves } from './input.js';
 import { createCamera } from './camera.js';
@@ -174,19 +174,16 @@ function react(run) {
 			const color = event.rush ? RUSH : SNACK;
 			burst(sparks, [run.x, 1.2, run.y + 1], event.rush ? 24 : 9, color, event.rush ? 5.2 : 3.1, { ahead: 6 });
 			if (event.rush) say(sparks, over, `RUSH! +${event.points}`, BLUE, 40);
-			else if (event.spare > 0) say(sparks, over, `FULL BAG +${event.points}`, GOLD, 24, 0.5);
+			else if (event.spare > 0) say(sparks, over, `FULL BAG +${event.points}`, GOLD, 17, 0.4);
 			feel.scorePop = event.rush ? 1 : 0.6;
 		} else if (event.type === 'deliver') {
 			const at = [event.side * KERB, event.at - run.distance, 1.72];
 			const stall = STALLS[(event.number ?? 0) % STALLS.length];
 			sound.play('stall', { stall, side: event.side, perfect: event.perfect });
-			// Snapshot the completed parabolic throw ribbon so the connection from paw to window stays clear as it lands.
-			const from = stage ? hand(event.side) : [run.x + event.side * 0.35, 0.2, run.y + 1.2];
-			const to = [event.side * (KERB - 0.1), event.at - run.distance, 0.95]; // under the box, so that it and her face stay clear
-			addThrowArc(sparks, Array.from({ length: 10 }, (_, i) => {
-				const t = i / 9;
-				return [0, 1, 2].map((k) => from[k] + (to[k] - from[k]) * t + (k === 2 ? 2.4 * t * (1 - t) : 0));
-			}), event.perfect);
+			// The way it came stays lit for a moment.
+			const paw = stage ? hand(event.side) : [run.x + event.side * 0.35, 0.2, run.y + 1.2];
+			const flown = { side: event.side, at: event.at, age: THROW_SECONDS };
+			addThrowArc(sparks, Array.from({ length: 10 }, (_, i) => flightAt(flown, run, paw, THROW_SECONDS * (1 - i / 9))), event.perfect);
 			burst(sparks, [at[0] - event.side * 0.35, at[1] - 0.3, 0.95], event.perfect ? 16 : 9, DOOR, event.perfect ? 4.4 : 3.4, { bit: { curb: event.side } });
 			celebrateStall(sparks, stall, at, event.side, DOOR, event.perfect);
 			// Off the beat he reads which way to correct the next one.
@@ -213,7 +210,7 @@ function react(run) {
 			igniteTurbo(sparks, run);
 			game.banner = { text: 'TURBO!', color: BLUE, age: 0, life: 1 };
 			feel.boost = 1;
-			sparks.words = [];
+			sparks.words = sparks.words.filter(({ kind }) => kind === 'DIVE'); // that one has only just been earned
 		} else if (event.type === 'smash') {
 			smashHazard(sparks, run, event);
 			feel.shake = Math.max(feel.shake, 0.6);
@@ -292,23 +289,23 @@ function render(dt) {
 	stage.move.step(dt, pup);
 	const fleeing = screen === 'title' || (playing && game.fled && game.chase < 1);
 	fillSprites(look, pace, distance, playing, fleeing);
-	// In its last second the light stutters.
-	if (feel.turbo > 0.02) drawComet(stage.sprites, game.pupX, height, feel.turbo * (run.turbo < 1 && Math.sin(clock * 40) > 0 ? 0.35 : 1), clock);
+	// In its last second the light pulses slowly (<= 2.5 Hz).
+	if (feel.turbo > 0.02) drawComet(stage.sprites, game.pupX, height, feel.turbo * (run.turbo < 1 && Math.sin(clock * 15) > 0 ? 0.35 : 1), clock);
 	lightBoard(game.sparks, stage.sprites, stage.move.board, { run, riding, pace, lean: feel.lean, boost: feel.boost, time: clock, dt, calm });
 	const [fx, fy] = camera.project([0, 70, 1.4], bend);
 	stage.draw({
-		view: eye, bend, run, time: clock, dt, distance, index: light, fade: feel.fade, sprint: playing && level.sprint, playing,
+		view: eye, bend, run, time: clock, dt, distance, index: light, fade: feel.fade, sprint: playing && level.sprint ? feel.fade : 0, playing,
 		width: canvas.width, height: canvas.height, quality: game.quality, hits: game.hits, gates: screen === 'title' ? [] : game.gates,
 			finishAt: game.gates.find(({ name }) => name === FINISH)?.at,
 		crew: playing ? { crew: run.crew, at: [game.pupX, 0, lift], aloft: run.aloft, diving: run.diving, lift: run.lift } : null,
 		pup, boardColor: boardColor(riding ? run : null, clock), turbo: feel.turbo,
-		// Red when hit; then a cold shimmer as long as nothing can hurt him.
-		pupFlash: !playing ? 0 : run.stun > 0.35 ? (run.stun - 0.35) * 3 : run.safe > 0 && game.dazed && Math.sin(clock * 18) > 0 ? -0.45 : 0, // pale now and then while he gets over a crash
+		// Red shock rim when hit; then a gentle cool pulse (~2.2 Hz) while he gets over a crash.
+		pupFlash: !playing ? 0 : run.stun > 0.22 ? Math.min(0.62, (run.stun - 0.22) * 1.9) : run.safe > 0 && game.dazed ? -0.36 * (0.5 + 0.5 * Math.sin(clock * 14)) : 0,
 		wind: [0, -0.25 - pace * 0.9, 0], shells: Math.round((game.chase < 0.5 ? 22 : 12) * (game.quality < 0.7 ? 0.5 : 1)),
 		boxes: playing ? run.boxes : over && !proud ? 0 : 5, looseBoxes: over ? partyBoxes(proud) : screen === 'title' ? [thrownBox()] : looseBoxes(game.sparks), chaser: fleeing ? [smooth(game.chase), calm] : null, guests: over ? [game.endedFor, proud, view.wide] : null,
 		keyLight: 1.3 - game.chase * 0.2, moon: game.chase > 0.5 ? [0.0, 1, 0.155] : [0.155, 1, 0.255], moonSize: game.chase > 0.5 ? 0.15 : 0.2, rain: !calm,
 		hand, focus: [fx, 1 - fy], rush: calm ? 0 : pace, bright: playing ? 0.95 : 1.06, dusk: (over ? 0.64 : 0.55) * (1 - smooth(game.chase)) + 0.24 * smooth(game.chase),
-		flash: scaled(over ? [1, 0.9, 1] : [1, 0.16, 0.26], feel.flash * 0.2),
+		flash: scaled(over ? [1, 0.9, 1] : [1, 0.16, 0.26], feel.flash * 0.15),
 	});
 
 	ctx.setTransform(view.scale, 0, 0, view.scale, 0, 0);
@@ -320,7 +317,7 @@ function render(dt) {
 			// On a wide screen at the edge he is farther from, clear of him and his lane.
 			const across = view.wide ? (game.pupX > 1.2 ? 0 : view.w) : x * view.w;
 			return [across, Math.max(view.wide ? 330 : 150, Math.min(view.h - 210, y * view.h))];
-		}, view.wide ? 1 : 0.68, view.w, !!dangerAhead(run)?.now);
+		}, view.wide ? 1 : 0.68, view.w, quietWords(run, view.wide));
 		const warned = drawDanger(ctx, view, run, (at) => camera.project(at, bend).map((v, i) => v * [view.w, view.h][i]), !!game.banner);
 		if (game.banner && !warned) drawBanner(ctx, view, game.banner);
 		drawGameplayHud(ctx, view, run, feel, warned || !!game.banner);

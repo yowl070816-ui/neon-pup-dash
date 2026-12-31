@@ -51,7 +51,7 @@ export function igniteTurbo(sparks, run) {
 }
 
 /** What was in the way bursts; the longer the chain, the bigger. */
-export function smashHazard(sparks, run, { chain }) {
+export function smashHazard(sparks, run, { chain, dive }) {
 	const at = [run.x, 1.6, run.y + 1];
 	burst(sparks, at, 34, [1, 0.32, 0.12], 9, { ahead: 14 });
 	burst(sparks, at, 20, WHITE, 7, { ahead: 16 });
@@ -66,5 +66,5 @@ export function smashHazard(sparks, run, { chain }) {
 	}
 	// A longer chain earns a bigger headline, with a warm accent at the sixth smash.
 	const size = 44 + Math.min(chain, 6) * 1.5;
-	say(sparks, [run.x, 0, run.y + 2.5], chain > 1 ? `SMASH x${chain}` : 'SMASH!', chain >= 6 ? '#fff0a0' : '#ffffff', size);
+	say(sparks, [run.x, 0, run.y + 2.5], (dive ? 'DIVE ' : '') + (chain > 1 ? `SMASH x${chain}` : 'SMASH!'), chain >= 6 ? '#fff0a0' : '#ffffff', size);
 }

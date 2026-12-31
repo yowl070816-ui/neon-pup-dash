@@ -10,7 +10,7 @@ const CHASE = {
 /** The title: low before the board, with room behind him for what is after him. */
 const CHASED = {
 	wide: { eye: [-0.72, -3.2, 0.96], look: [-1.22, 0, 1.70], fov: 0.95 },
-	tall: { eye: [0.1, -5.2, 0.95], look: [0.05, 0, 1.75], fov: 0.98 },
+	tall: { eye: [0.1, -6.2, 0.7], look: [0.05, 0, 1.44], fov: 0.98 }, // he stands over the words, board and all
 };
 const HERO = {
 	wide: { eye: [-0.62, -3.95, 1.02], look: [-1.25, 0, 1.33], fov: 0.74 },

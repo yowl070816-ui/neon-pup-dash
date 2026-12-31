@@ -46,15 +46,15 @@ export function drawTitleScreen(ctx, view, time, best) {
 		});
 		if (best > 0) bestBadge(ctx, w - 26, h - 98, `BEST ${grouped(best)}`, 19, 'right');
 	} else upright(ctx, view, (w, h, small) => {
-		within(ctx, w / 2, h * 0.040, 0.64 * Math.min(1, h / 1125), () => titleLogo(ctx, time, 'center'));
-		ctx.fillStyle = blend(ctx, 0, 0, h, [[0.56, 'rgba(8,3,28,0)'], [0.69, 'rgba(8,3,28,0.80)'], [1, 'rgba(8,3,28,0.94)']]);
-		ctx.fillRect(0, h * 0.56, w, h * 0.44);
-		rules(ctx, w / 2, 31, h * 0.64, 'center');
-		startButton(ctx, w / 2 - 210, h * 0.772, 420, 'TAP TO START', time);
+		within(ctx, w / 2, h * 0.032, 0.60 * Math.min(1, h / 1125), () => titleLogo(ctx, time, 'center'));
+		ctx.fillStyle = blend(ctx, 0, 0, h, [[0.66, 'rgba(8,3,28,0)'], [0.74, 'rgba(8,3,28,0.80)'], [1, 'rgba(8,3,28,0.94)']]);
+		ctx.fillRect(0, h * 0.66, w, h * 0.34);
+		rules(ctx, w / 2, 27, h * 0.710, 'center');
+		startButton(ctx, w / 2 - 210, h * 0.820, 420, 'TAP TO START', time);
 		const tapHelp = 'AT EDGE: TAP AGAIN TO FEED';
-		drawText(ctx, tapHelp, w / 2, h * 0.862, fitSize(tapHelp, 23, w - 34), { align: 'center', color: OWL, edge: INK });
-		drawText(ctx, 'TAP SIDES   ↑↑ FLY   ↓ SLIDE', w / 2, h * 0.898, small, { align: 'center', color: QUIET, edge: INK });
-		if (best > 0) bestBadge(ctx, w / 2, h * 0.941, `BEST ${grouped(best)}`, 16, 'center');
+		drawText(ctx, tapHelp, w / 2, h * 0.908, fitSize(tapHelp, 23, w - 34), { align: 'center', color: OWL, edge: INK });
+		drawText(ctx, 'TAP SIDES   ↑↑ FLY   ↓ SLIDE', w / 2, h * 0.938, small, { align: 'center', color: QUIET, edge: INK });
+		if (best > 0) bestBadge(ctx, w / 2, h * 0.965, `BEST ${grouped(best)}`, 16, 'center');
 	});
 }
 
@@ -142,10 +142,18 @@ export function drawGameplayHud(ctx, view, run, feel, busy) {
 	crewMeter(ctx, wide ? m + 306 * k : w / 2 - 210, turboY, wide ? 232 * k : 204, turboH, run);
 }
 
+/** The plate a lesson has under the clock of a wide page. */
+function plateUnderClock(ctx, text, w) {
+	const k = Math.min(1, w / 1180);
+	const around = 44 * k + 12;
+	const size = fitSize(text, 27 * k, w * 0.5 - around);
+	return { size, width: textWidth(text, size) + around, height: size + 18 * k, y: 22 + 141 * k };
+}
+
 /**
  * The hazard in his lane is counted down over its head, with what the last moment pays. When that moment comes,
  * a big word beside it says where to go. onPage: where a point of the street is. busy: other big words are up, and only
- * that last word may take their place. Returns whether it has drawn anything.
+ * that last word may take their place.
  */
 export function drawDanger(ctx, view, run, onPage, busy) {
 	const danger = dangerAhead(run);
@@ -158,20 +166,32 @@ export function drawDanger(ctx, view, run, onPage, busy) {
 	const high = thing.kind === 'truck' ? 3.6 : 2.7;
 	const k = wide ? 1 : 0.72;
 	ctx.save();
-	if (!now) {
+	const lesson = now ? null : whatToSay(run, wide);
+	if (wide && lesson?.now) {
+		// The lesson has the place under the clock: the seconds stand beside it, so that the hazard's face stays free.
+		const plate = plateUnderClock(ctx, lesson.text, w);
+		const size = plate.height * 0.74;
+		const chip = textWidth('0.0', size, { face: 'blade' }) + plate.height * 0.58;
+		const x = (w - plate.width) / 2 - chip - 10;
+		ctx.globalAlpha = Math.min(1, (1.1 - left) * 7);
+		slant(ctx, x, plate.y, chip, plate.height, RED);
+		drawText(ctx, left.toFixed(1), x + chip / 2, plate.y + plate.height * 0.13, size, { face: 'blade', align: 'center', lean: 0.12 });
+	} else if (!now) {
 		const size = 46 * k;
 		const small = 25 * k;
+		const compact = lesson?.action;
+		const reserve = lesson?.now && (compact || run.crew === CREW);
 		const [text, stake] = [left.toFixed(1), points ? `LATE DODGE +${grouped(points)}` : then ? `GO ${way < 0 ? '←' : '→'}, THEN ${MOVES[then]}` : 'TWO LANES OVER!'];
 		const first = textWidth(text, size, { face: 'blade' });
-		const half = (first + textWidth(stake, small) + 62 * k) / 2;
+		const half = compact ? first / 2 + 18 * k : (first + textWidth(stake, small) + 62 * k) / 2;
 		const [px, py] = onPage([lane * LANE_WIDTH, ahead, high]);
 		const x = Math.max(half + 12, Math.min(w - half - 12, px));
-		const y = Math.max(wide ? 160 : 112, py - 72 * k);
+		const y = Math.max(wide ? 160 : reserve ? 158 : 112, py - 72 * k);
 		ctx.globalAlpha = Math.min(1, (1.1 - left) * 7);
 		slant(ctx, x - half, y, half * 2, 62 * k, 'rgba(30,2,20,0.86)');
 		slant(ctx, x - half, y, first + 36 * k, 62 * k, RED);
 		drawText(ctx, text, x - half + 18 * k, y + 8 * k, size, { face: 'blade', lean: 0.12 });
-		drawText(ctx, stake, x + half - 14 * k, y + 19 * k, small, { align: 'right', color: SNACK, edge: INK });
+		if (!compact) drawText(ctx, stake, x + half - 14 * k, y + 19 * k, small, { align: 'right', color: SNACK, edge: INK });
 	} else {
 		const size = 64 * k;
 		const arrows = (way < 0 ? '←' : '→').repeat(Math.abs(lanes));
@@ -193,7 +213,7 @@ export function drawDanger(ctx, view, run, onPage, busy) {
 		drawText(ctx, stake, x + row, y + size + 13 * k, 36 * k, { face: 'blade', align: 'right', lean: 0.12, color: SNACK, edge: INK });
 	}
 	ctx.restore();
-	return true;
+	return now;
 }
 
 /** Top-left manifest ledger: notched top step, vertical spine bar, dual-tone border and micro-barcode. */
@@ -525,22 +545,23 @@ function carriedBoxes(ctx, w, h, wide, k, m, run, busy) {
 
 	const lesson = whatToSay(run, wide);
 	if (lesson) {
-		const { text, color, now } = lesson;
+		const { text, color, now, action } = lesson;
 		// What he must do right now stands under the clock, where he is looking; reminders wait above the cargo. Both stay clear of the board.
-		const urgent = wide && !busy && now;
-		const avail = urgent ? w * 0.5 : wide ? Math.min(w * 0.32, 398 * k) : w - 32;
+		const urgent = !busy && now && (wide || action || run.crew === CREW);
+		const plate = wide && urgent ? plateUnderClock(ctx, text, w) : null;
+		const avail = wide ? Math.min(w * 0.32, 398 * k) : w - 32;
 		const padX = wide ? 22 * k : 15;
-		const fontSize = fitSize(text, urgent ? 27 * k : wide ? 21 * k : 15.5, avail - padX * 2 - 12);
-		const pillW = Math.min(avail, textWidth(text, fontSize) + padX * 2 + 12);
-		const pillH = fontSize + (wide ? 18 * k : 14);
+		const fontSize = plate?.size ?? fitSize(text, wide ? 21 * k : action ? 22 : 15.5, avail - padX * 2 - 12);
+		const pillW = plate?.width ?? Math.min(avail, textWidth(text, fontSize) + padX * 2 + 12);
+		const pillH = plate?.height ?? fontSize + (wide ? 18 * k : 14);
 		const pillX = wide && !urgent ? trayX : (w - pillW) / 2;
 		const mid = pillX + pillW / 2;
-		const pillY = urgent ? 22 + 150 * k * 0.86 + 12 * k : wide ? trayY - 12 * k - pillH : h - 104 - pillH;
+		const pillY = urgent ? plate?.y ?? 112 : wide ? trayY - 12 * k - pillH : h - 104 - pillH;
 		const cut = Math.min(11, pillH * 0.28);
 
 		ctx.save();
 		const pillStroke = snapWidth(ctx, 2.2);
-		ctx.fillStyle = 'rgba(10,4,32,0.86)';
+		ctx.fillStyle = action ? color : 'rgba(10,4,32,0.86)';
 		cutPath(ctx, pillX, pillY, pillW, pillH, cut, pillStroke);
 		ctx.fill();
 
@@ -558,49 +579,113 @@ function carriedBoxes(ctx, w, h, wide, k, m, run, busy) {
 		const dSize = Math.max(4, pillH * 0.14);
 		const dx = pillX + padX * 0.62;
 		const dy = pillY + pillH / 2;
-		ctx.fillStyle = color;
-		ctx.globalAlpha = 0.65 + 0.35 * Math.sin(run.time * 5.0);
+		ctx.fillStyle = action ? INK : color;
+		ctx.globalAlpha = action ? 1 : 0.65 + 0.35 * Math.sin(run.time * 5.0);
 		poly(ctx, [[dx, dy - dSize], [dx + dSize, dy], [dx, dy + dSize], [dx - dSize, dy]]);
 		ctx.fill();
 		ctx.globalAlpha = 1;
 
-		drawText(ctx, text, mid + 4, pillY + (pillH - fontSize) / 2, fontSize, { color, align: 'center', edge: INK });
+		drawText(ctx, text, mid + 4, pillY + (pillH - fontSize) / 2, fontSize, { color: action ? INK : color, align: 'center', edge: action ? undefined : INK });
 		ctx.restore();
 	}
 }
 
 const MOVES = { jump: 'JUMP ↑', slide: 'SLIDE ↓', round: 'DODGE' };
 
-/**
- * The one thing worth telling him, if any. now: he has to act on it at once.
- * Until the owls have carried him once, he is led from window to window: that flight is what the game is about.
- */
+// Track lessons separately from the run. Repeated HUD and effects passes share one observation.
+const lessons = new WeakMap();
+function practice(run) {
+	let p = lessons.get(run);
+	if (!p || p.time > run.time) {
+		p = { time: -1, jump: 0, slide: 0, crashes: 0, flight: 0, feedUntil: -1, grabUntil: -1 };
+		lessons.set(run, p);
+	}
+	if (p.time === run.time) return p;
+	const dt = p.time < 0 ? 0 : Math.min(0.05, run.time - p.time);
+	p.time = run.time;
+	if (p.crashes !== run.crashes) {
+		const hit = run.things.find((h) => h.kind === run.bumps.at(-1) && h.smashed !== undefined && run.time - h.smashed < 0.2);
+		if (hit?.way) p[hit.way] = Math.min(1, p[hit.way]);
+		p.crashes = run.crashes;
+		p.last = null;
+	}
+	if (run.crew < CREW) p.flight = 0;
+	const next = run.things.find((h) => h.length !== undefined && !h.done && !h.ghost && h.at > run.distance && bars(h, run.lane));
+	p.next = next;
+	p.left = next ? (next.at - run.distance) / run.speed : Infinity;
+	// A series has its own cues. Count only solo obstacles actually cleared with this move.
+	if (next?.way && !next.series && !run.aloft && !run.turbo && !run.safe && p.left < 0.12 && p.last !== next.at) {
+		if (next.way === 'jump' ? run.y > 0.7 : run.slide > 0) {
+			p[next.way]++;
+			p.last = next.at;
+		}
+	}
+	p.moves = movesAhead(run);
+	p.clear = canLift(run) && !p.moves.length && !run.things.some((h) => h.length !== undefined && !h.done && !h.ghost && h.way !== 'jump' && bars(h, run.lane) && h.at + h.length > run.distance && h.at < run.distance + run.speed * TAKE_OFF_SECONDS);
+	if (p.clear) p.flight += dt;
+	return p;
+}
+
+export function quietWords(run, wide) {
+	return !!dangerAhead(run)?.now || !!whatToSay(run, wide)?.action;
+}
+
+/** Preview a sequence with arrows. Only the step due now gets a solid key. */
 export function whatToSay(run, wide) {
-	const say = (lesson, now) => lesson && { text: lesson[0], color: lesson[1], now };
-	if (run.aloft) return !run.diving && !run.dives && run.y > 0.7 ? say([wide ? '↓ DIVE' : 'SWIPE ↓ TO DIVE', OWL], false) : null;
+	const p = practice(run);
+	const say = (lesson, now, action = false) => lesson && { text: lesson[0], color: lesson[1], now, action };
+	if (run.aloft) return !run.diving && !run.dives && run.y > 0.7 ? say([wide ? '↓ DIVE' : 'SWIPE ↓ TO DIVE', OWL], run.lifts === 1, true) : null;
 	const learned = run.handFed || run.perfects > 0;
 	if (run.turbo > 0) return say(howToSmash(run, learned), false);
 	if (run.stun > 0 || dangerAhead(run)?.now) return null;
 
 	const guided = !run.lifts && run.time < LAST_LESSON;
+	// A struggling rider gets a short refresher after the first flight.
+	const throwingLesson = guided || (run.lifts === 1 && run.crashes >= 2 && run.fed < 9) || (!run.perfects && run.fed < 8 && run.rushes < TURBO_CHARGE);
 	const airborne = run.vy > 0 || run.y > 0.7;
-	if (guided && canLift(run)) {
-		if (airborne) return say([wide ? '↑ AGAIN TO FLY' : 'SWIPE ↑ AGAIN', OWL], true);
-		// Never up into something: only what a jump clears may stand close ahead.
-		const shut = run.things.some((thing) => thing.length !== undefined && !thing.done && thing.way !== 'jump' && bars(thing, run.lane) && thing.at + thing.length > run.distance && thing.at < run.distance + run.speed * TAKE_OFF_SECONDS);
-		if (!shut) return say([wide ? 'JUMP ↑ THEN ↑ TO FLY' : 'SWIPE ↑ TWICE TO FLY', OWL], true);
+	const { next, left } = p;
+	const way = next?.way;
+	const moves = p.moves;
+	const takeOff = guided && p.clear && (p.flight < 3 || (airborne && p.flight < 3.5));
+	if (way && left > run.safe && left <= ACT_SECONDS) {
+		const lifting = (run.vy > 0 && left < 0.34) || (run.y > 0.7 && left < 0.12);
+		const done = way === 'jump' ? lifting : run.slide >= left;
+		if (!done && run.wish !== way && (next.series || p[way] < 2)) return say([MOVES[way], '#ffffff'], true, true);
 	}
-	const moves = movesAhead(run);
-	if (moves.length) return say([moves.map((move) => MOVES[move]).join(', THEN '), '#ffffff'], true);
-	if ((guided && run.crew < CREW) || !learned || (run.perfects === 0 && run.fed < 8 && run.rushes < TURBO_CHARGE)) {
-		const lesson = howToThrow(run, wide, learned, guided);
-		// NOW! waits for what he has to slide under in this very moment.
-		const close = lesson?.[0].startsWith('NOW') && !airborne && run.slide <= 0 && run.things.some((thing) => thing.way === 'slide' && !thing.done && bars(thing, run.lane) && thing.at > run.distance && thing.at < run.distance + run.speed * ACT_SECONDS);
-		if (close) return say([MOVES.slide, '#ffffff'], true);
-		if (lesson) return say(lesson, guided || !learned);
+	if (moves.length) {
+		if (left > 0.95 || left < 0.18 || (left <= ACT_SECONDS && way)) return null;
+		// Later steps are too close together for another preview.
+		if (!next?.series || next.step > 0 || !next.way || next.series.ways.length < 2) return null;
+		const keys = next.series.ways.map((m) => m === 'jump' ? '↑' : m === 'slide' ? '↓' : 'DODGE');
+		return say(['NEXT  ' + keys.join('  '), QUIET], true);
+	}
+	if (takeOff) {
+		if (airborne) return say([wide ? '↑ AGAIN TO FLY' : 'SWIPE ↑ AGAIN', OWL], true, true);
+		return say([wide ? 'JUMP ↑ THEN ↑ TO FLY' : 'SWIPE ↑ TWICE TO FLY', OWL], true);
+	}
+	// Leave space for an approaching road cue before opening a reminder.
+	const room = !run.flights.length && left > (next?.series ? 1.85 : 0.9);
+	if ((throwingLesson && run.crew < CREW) || !learned) {
+		const lesson = howToThrow(run, wide, learned, throwingLesson);
+		if (lesson) {
+			if (!run.boxes && run.time > p.grabUntil) {
+				if (!room || run.things.some((h) => h.kind === 'box' && !h.done && h.lane === run.lane && h.at < run.distance + run.speed * 0.4)) return null;
+				p.grabUntil = run.time + 0.38;
+			}
+			const throwing = lesson[0].startsWith('NOW!');
+			if (throwing && way && left > run.safe && left < ACT_SECONDS && !airborne && !run.slide) return null;
+			return say(lesson, guided || !learned, throwing);
+		}
 	}
 	if (!learned) return null;
-	if (guided && run.crew < CREW) return say(['FEED ' + (CREW - run.crew) + ' MORE TO FLY', OWL], false);
+	if (guided && run.crew < CREW && run.boxes) {
+		const owl = nextOwl(run);
+		if (run.time > p.feedUntil) {
+			if (!room || (owl && owl.seconds < (owl.side === run.lane ? 2.06 : 3.4))) return null;
+			p.feedUntil = run.time + 0.38;
+		}
+		return say(['FEED ' + (CREW - run.crew) + ' MORE TO FLY', OWL], false);
+	}
 	if (run.safe <= 0 && run.rushes < TURBO_CHARGE && run.time < 34 && run.time % 8 < 2) return say(['GRAB ' + (TURBO_CHARGE - run.charge) + ' BLUE FOR TURBO', RUSH], false);
 	return null;
 }
@@ -613,7 +698,7 @@ const ACT_SECONDS = 0.5;
 const TAKE_OFF_SECONDS = 1.1;
 
 /** A lane counts as free when there is time to read, to move over and to meet what stands behind. */
-const CLEAR_SECONDS = 0.85;
+const CLEAR_SECONDS = 0.95;
 /** A delivered hand throw unlocks timing practice. Automatic throws never skip the lesson. */
 function howToThrow(run, wide, learned, guided = !learned) {
 	// While the first good throw is in the air, nothing but the next throw is worth a word.
@@ -621,7 +706,7 @@ function howToThrow(run, wide, learned, guided = !learned) {
 	if (flying && !run.boxes) return null;
 	if (!run.boxes) return guided ? ['GRAB THE GOLD BOXES', SNACK] : null;
 	const owl = nextOwl(run);
-	if (!owl || owl.seconds > 2.4) return null;
+	if (!owl || owl.seconds > 3.0) return null;
 	const [key, name] = owl.side < 0 ? ['←', 'LEFT'] : ['→', 'RIGHT'];
 	if (run.lane !== owl.side) {
 		// Never into something: the lane beside him must be free first.
@@ -632,7 +717,8 @@ function howToThrow(run, wide, learned, guided = !learned) {
 	const left = owl.seconds - AIM;
 	if (learned && left > 1.3) return null;
 	// Up to the first flight a throw need only arrive: the moment is as long as an owl can still be fed.
-	const [from, to] = guided ? [0.25, -0.25] : [0.2, -0.075];
+	// Leave a small margin before the window passes at 0.04 s.
+	const [from, to] = guided ? [0.25, -0.31] : [0.2, -0.075];
 	if (left > from) {
 		if (flying) return null;
 		if (!learned) return [wide ? key + ' AGAIN WHEN IT LOCKS' : 'TAP ' + name + ' AGAIN ON LOCK', OWL];
@@ -646,8 +732,8 @@ function howToThrow(run, wide, learned, guided = !learned) {
 /** A turbo catches and feeds by itself, but he must be steered into the hazards. */
 function howToSmash(run, learned) {
 	const next = nextToSmash(run);
-	if (!next || bars(next, run.lane)) return learned ? null : ['TURBO: SMASH!'];
-	return [`SMASH IT: GO ${nearestLane(next, run.lane) < run.lane ? '←' : '→'}`];
+	if (!next || bars(next, run.lane)) return learned ? null : ['TURBO: SMASH!', RUSH];
+	return [`SMASH IT: GO ${nearestLane(next, run.lane) < run.lane ? '←' : '→'}`, RUSH];
 }
 
 function districtBar(ctx, x, y, w, h, time) {

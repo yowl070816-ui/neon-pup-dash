@@ -420,7 +420,7 @@ function smash(run, hazard) {
 	run.chain += 1;
 	const points = POINTS.smash * run.chain * multiplier(run);
 	run.points += points;
-	run.events.push({ type: 'smash', points, chain: run.chain });
+	run.events.push({ type: 'smash', points, chain: run.chain, dive: run.diving });
 }
 
 /** Every move of a series made, and nothing touched: that pays by its length. */
@@ -689,10 +689,10 @@ export function hash(a, b = 0) {
 	return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/** Any three houses in a row, with those across the street, are all six shops. After that they change sides. */
 export function shopAt(plot, side) {
-	const order = [0, 3, 1, 4, 2, 5];
-	const shift = Math.floor(hash(Math.floor(plot / 6), side) * 2) * 2;
-	return order[(((plot + shift + (side > 0 ? 3 : 0)) % 6) + 6) % 6];
+	const step = ((plot % 6) + 6) % 6;
+	return [4, 2, 0, 5, 3, 1][(step % 3) * 2 + (side > 0 === step > 2 ? 0 : 1)];
 }
 
 /** The nearest place on the kerb with no street lamp in the way. */

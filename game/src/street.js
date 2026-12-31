@@ -82,11 +82,18 @@ const SIGNS = {
 	letterbox: { at: [0, -0.06, 3.12], move: (t, joy, since) => ({ lean: -0.12 + 0.03 * Math.sin(t * 2) + 0.2 * joy * Math.sin(since * 12), size: 0.9, lift: 0.22 * joy * Math.abs(Math.sin(since * 9)) }) },
 };
 
+/** Where a snack stands before its owl. y: how far her window still is. */
+const counter = (side, y) => plus([side * KERB, y, 1.11], turned(facing(side), [0, -0.12, 0]));
+
+/** Where a thrown snack leaves his paw, just clear of cheek, ear and shoulder. */
+const launchAt = (side, hand) => [hand[0] + side * 0.28, hand[1] + 0.18, hand[2] - 0.04];
+
 /** Where a thrown snack is, `late` seconds ago: out of his paw, in a bow through the window. hand: where that paw is. */
 export function flightAt({ side, at, age, short }, run, hand, late = 0) {
 	const t = Math.max(0, Math.min(1, (age - late - 0.06) / (THROW_SECONDS - 0.06)));
-	const to = [side * (short ? 4.5 : KERB - 0.05), at - run.distance, short ? 0.35 : 1.45];
-	return [0, 1, 2].map((i) => hand[i] + (to[i] - hand[i]) * t + (i === 2 ? 3.2 * t * (1 - t) : 0));
+	const from = launchAt(side, hand);
+	const to = short ? [side * 4.5, at - run.distance, 0.35] : counter(side, at - run.distance);
+	return [0, 1, 2].map((i) => from[i] + (to[i] - from[i]) * t + (i === 2 ? 3.2 * t * (1 - t) : 0));
 }
 
 const HINGE = [4.22, 0, 1.54];
@@ -547,7 +554,7 @@ export function createStreet() {
 		};
 		layOwl(turnTimes(turn, tilt), place(perch), scale, light, flutter);
 		things[stall + 'Hat'].place(turnTimes(turn, tilt), place(perch), scale, DOOR, light);
-		if (fed !== undefined) things.box.place(turn, place([0, -0.12, 1.11]), 0.72, SNACK, 1);
+		if (fed !== undefined) things.box.place(turn, counter(side, y), 0.72, SNACK, 1);
 		glowOnRoad(side * 3.2, y - 0.8, 2.6, 4.2, DOOR, 1.5 * light);
 	}
 
@@ -595,7 +602,7 @@ export function createStreet() {
 	return {
 		shops, pools, things, towers, lamps, holos, glowOnRoad,
 
-		lay({ look, distance, time, sprint, gates }) {
+		lay({ look, distance, time, gates }) {
 			for (const list of [...shops, ...pools, ...Object.values(things), ...Object.values(holos), towers, lamps]) list.clear();
 			const first = Math.floor((distance - 9) / PLOT);
 			const last = Math.floor((distance + FAR) / PLOT);
@@ -669,13 +676,18 @@ export function createStreet() {
 				}
 			}
 			things.airship.place(STILL, [75 - ((time * 1.1) % 150), 118, 44 + Math.sin(time * 0.4)], 1.5, look.signs[0], 1, look.trims[0]);
-			if (sprint) glowOnRoad(0, 40, 5, 60, SNACK, 0.22);
 		},
 
-		layRun(run, time, hits, hand) {
+		/** sprint: how far the light of the final sprint has come up, 0 to 1. */
+		layRun(run, time, hits, hand, sprint) {
+			const sprintPop = 1 + 0.35 * sprint;
 			for (const flight of run.flights) {
 				const share = Math.min(1, flight.age / THROW_SECONDS);
-				things.box.place(turnAbout([0.94, flight.side * 0.34, 0], -share * 7), flightAt(flight, run, hand(flight.side)), 0.95 + share * 0.35, SNACK, 2.2);
+				// It arrives as it will stand there: upright, as large and as bright.
+				const settled = ease((share - 0.6) / 0.4);
+				const size = 0.42 + 0.73 * ease(flight.age / 0.095) - 0.43 * settled;
+				const roll = turnAbout([0.94, flight.side * 0.34, 0], (1 - share) * Math.PI * 2);
+				things.box.place(turnTimes(roll, facing(flight.side)), flightAt(flight, run, hand(flight.side)), size, SNACK, 2.2 - 1.2 * settled);
 			}
 			for (const thing of run.things) {
 				const y = thing.at - run.distance;
@@ -694,8 +706,8 @@ export function createStreet() {
 						glowOnRoad(x, y, 1.9, 2.6, RUSH, 2.2);
 						continue;
 					}
-					things.box.place(turn, [x, y, thing.y - 0.36 + bob], 1.5, SNACK, 1);
-					if (thing.y < 2) glowOnRoad(x, y, 1.3, 1.7, SNACK, 1.0);
+					things.box.place(turn, [x, y, thing.y - 0.36 + bob], 1.5, SNACK, 1 + 0.25 * sprint);
+					if (thing.y < 2) glowOnRoad(x, y, 1.3, 1.7, SNACK, 1.0 * sprintPop);
 					continue;
 				}
 				if (thing.kind === 'window') {
@@ -718,7 +730,7 @@ export function createStreet() {
 				const [, , [middle, near]] = pieces[0];
 				// Where a tower will fall is lit before it does.
 				const [glow, half] = thing.wide ? [0, 5.5] : thing.span === undefined ? [middle, 2] : [((thing.lane + thing.span) / 2) * LANE_WIDTH, 3.2];
-				glowOnRoad(glow, (thing.span === undefined ? near : y) - (thing.way ? 0.3 : 1), half, thing.way ? 2.4 : 3.2, DANGER, 1.15 * beat);
+				glowOnRoad(glow, (thing.span === undefined ? near : y) - (thing.way ? 0.3 : 1), half, thing.way ? 2.4 : 3.2, DANGER, 1.15 * beat * sprintPop);
 			}
 		},
 
@@ -801,11 +813,12 @@ export function createStreet() {
 			const crownZ = crown ? crown[2] + 0.42 : at[2] + 1.95;
 			const packTop = bag ? bag.center : [at[0], at[1] - 0.35, at[2] + 0.9];
 			// None behind him: what is there dissolves, so that no hazard he has passed hides him.
+			// Fan the four lifting owls outside his ears so their cords stay clear of ears and goggles.
 			const liftRig = [
-				[-0.48, 0.52, 0.88],
-				[0.48, 0.52, 0.88],
-				[-0.84, 0.44, 1.04],
-				[0.84, 0.44, 1.04],
+				[-0.72, 0.22, 0.86],
+				[0.72, 0.22, 0.86],
+				[-1.08, 0.12, 1.04],
+				[1.08, 0.12, 1.04],
 			];
 			const escortRig = [
 				[-0.78, 0.30, 1.56],
@@ -822,8 +835,9 @@ export function createStreet() {
 				let goal;
 				if (carrying) {
 					const [ox, oy, oz] = liftRig[i & 3];
-					// Stay safely above Wonton's crown and carried snack boxes while pulling upward on the backpack straps.
-					goal = [Math.max(-2.95, Math.min(2.95, packTop[0] + ox)), packTop[1] + oy, Math.max(crownZ + 0.18 * (i >> 1), packTop[2] + oz) + bob * 0.9];
+					// Separate inner/outer X clamps so owls never stack when Wonton flies along a kerb lane.
+					const limit = i < 2 ? 2.85 : 3.25;
+					goal = [Math.max(-limit, Math.min(limit, packTop[0] + ox)), packTop[1] + oy, Math.max(crownZ + 0.18 * (i >> 1), packTop[2] + oz) + bob * 0.9];
 				} else {
 					const [ox, oy, oz] = escortRig[i & 3];
 					// Softly tuck outer escort owls inward near road edges so curb delivery windows stay 100% clear.
@@ -856,9 +870,10 @@ export function createStreet() {
 				layOwl(turn, owl.pos, scale, carrying ? 1.2 : 1.12, wings);
 				things[owl.stall + 'Hat'].place(turn, owl.pos, scale, DOOR, carrying ? 1.2 : 1.12);
 
-				// Draw a taut carrying cord from this owl's talons to its strap on the bag, once it is there to pull.
+				// Draw a taut carrying cord from this owl's talons to its outer strap on the bag, once it is there to pull.
 				if (carrying && bag && sprites && owl.join > 0.85) {
-					const anchor = bag.strap(i);
+					const raw = bag.strap(i);
+					const anchor = [raw[0] + side * 0.05, raw[1] - 0.02, raw[2] - 0.03];
 					const talon = [owl.pos[0], owl.pos[1], owl.pos[2] + 0.03];
 					const dx = talon[0] - anchor[0], dy = talon[1] - anchor[1], dz = talon[2] - anchor[2];
 					sprites.loose([...anchor, 0.022], [dx, dy, dz, 3], [0.72, 1.0, 0.86], 2.2);

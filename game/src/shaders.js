@@ -377,7 +377,11 @@ void main() {
 		bool tube = rough > 0.25 && rough < 0.32 && dot(albedo, vec3(1)) > 2.6;
 		float hot = slot == 5 || slot == 8 ? 0.10 : uIsShop > 0.5 ? 0.26 : 0.42;
 		vec3 core = mix(slotColor, vec3(dot(slotColor, vec3(0.34))) + 0.45, tube ? smoothstep(0.45, 1.0, facing) * hot : 0.08);
-		lit = albedo * core * power * (tube ? 2.3 : slot == 6 ? 1.1 : 1.6) * uGlow * vTintA.a + lit * 0.2;
+		float pop = uIsShop < 0.5 ? 1.0 + 0.20 * uSprint : 1.0;
+		lit = albedo * core * power * (tube ? 2.3 : slot == 6 ? 1.1 : 1.6) * uGlow * vTintA.a * pop + lit * 0.2;
+	}
+	if (uIsShop < 0.5 && uSprint > 0.001 && (slot == 5 || slot == 6 || slot == 8)) {
+		lit += slotColor * pow(1.0 - facing, 2.5) * 0.42 * uSprint;
 	}
 	if (vPart.x == 5.0) lit = advert(vOnPart, fract(phase + floor(vHouse * 4.0) * 0.25 + vHouse * 0.05), vTintA.rgb, vTintB.rgb) * 3.4 * uGlow;
 	if (vPart.x == 9.0) lit = ticker(vOnPart, phase, vTintB.rgb, vTintA.rgb) * uGlow;
@@ -498,7 +502,11 @@ void main() {
 	float rim = pow(1.0 - facing, 3.0) * smoothstep(-0.4, 0.5, n.z + 0.2);
 	lit += (uRim * 0.55 + (left * r + right * l) * 0.25) * rim * (uFurry > 0.5 ? skin * 1.5 + 0.1 : skin * 0.8 + 0.12) * mix(0.4, 1.0, ao);
 	lit += skin * glow * 2.6;
-	lit = mix(lit, (uFlash < 0.0 ? vec3(0.8, 1.7, 2.4) : vec3(2.2, 0.35, 0.5)) * (0.35 + skin), abs(uFlash));
+	float flash = abs(uFlash);
+	if (flash > 0.001) {
+		vec3 hit = uFlash < 0.0 ? vec3(0.7, 1.55, 2.3) : vec3(2.4, 0.28, 0.34);
+		lit = mix(lit, lit * mix(vec3(1.0), hit, 0.32), flash * 0.55) + hit * (0.05 + 0.85 * rim) * flash;
+	}
 	color = vec4(fogged(lit, vAt, 1.0), cover);
 }`;
 
@@ -649,11 +657,12 @@ void main() {
 			puddle = max(puddle, tarSeam * 0.58);
 		}
 		// Road markings and lane studs stay sharp and bright over the asphalt wear.
+		if (uSprint > 0.001) albedo *= mix(vec3(1.0), vec3(0.44, 0.52, 0.78), uSprint);
 		float worn = 0.55 + 0.45 * smoothstep(0.35, 0.6, noise(vec2(x * 9.0, y * 4.0)) * 0.6 + relief.x * 0.5);
 		float dash = band(ax, 1.15, 0.055, soft) * smoothstep(0.0, softY, 1.55 - abs(mod(y, 6.0) - 3.0));
 		float rim = band(ax, 3.55, 0.04, soft);
 		albedo = mix(albedo, vec3(0.85), (dash + rim * 0.7) * worn);
-		glow += uLine * dash * worn * 0.62;
+		glow += mix(uLine, vec3(0.76, 0.84, 1.0), uSprint * 0.72) * dash * worn * 0.62;
 		float stud = band(ax, 1.15, 0.05, soft) * fadeBetween(softY, 0.0, abs(mod(y + 1.0, 6.0) - 3.0 - 2.55) - 0.10);
 		// Gentle forward-flowing light wave along the lane studs to reinforce forward speed (< 1.1 Hz).
 		float studFlow = 0.88 + 0.18 * (0.5 + 0.5 * sin(y * 0.42 - uTime * 6.2));
@@ -694,6 +703,7 @@ void main() {
 	vec3 street = calm(streetLight(vAt.xy, 0.0));
 	float dry = 1.0 - 0.45 * puddle;
 	vec3 light = street * 1.25 + uAmbient * 1.1 + uKey * max(dot(n, uKeyFrom), 0.0) * 0.55 * shadow;
+	if (!walk && uSprint > 0.001) light *= mix(vec3(1.0), vec3(0.56, 0.66, 0.92), uSprint);
 	light *= mix(0.55, 1.0, shadow);
 	vec3 lit = albedo * light * dry;
 	vec2 screen = vClip.xy / vClip.w * 0.5 + 0.5;
@@ -711,9 +721,11 @@ void main() {
 	float facing = clamp(dot(n, toEye), 0.0, 1.0);
 	float mirror = mix(0.26, 0.72, puddle) * (0.32 + 0.68 * pow(1.0 - facing, 2.2));
 	mirror *= 1.0 - 0.55 * uCalm;
+	if (!walk && uSprint > 0.001) mirror *= 1.0 - 0.38 * uSprint;
 	if (walk) mirror *= 0.7;
 	if (vNormal.z < 0.5) mirror = 0.0;
-	lit = mix(lit, seen * vec3(0.96, 0.97, 1.05), mirror) + seen * mirror * 0.25;
+	vec3 reflTint = !walk ? mix(vec3(0.96, 0.97, 1.05), vec3(0.42, 0.52, 0.86), uSprint) : vec3(0.96, 0.97, 1.05);
+	lit = mix(lit, seen * reflTint, mirror) + seen * reflTint * mirror * 0.25;
 	if (vNormal.z < 0.5) {
 		vec3 tube = x < 0.0 ? uEdgeA : uEdgeB;
 		// Subtle forward-flowing chase along the curb neon tube (< 1.1 Hz).
@@ -721,8 +733,9 @@ void main() {
 		lit += mix(tube, vec3(1), 0.25) * fadeBetween(0.052, 0.03, abs(vAt.z - 0.088)) * 2.8 * curbFlow;
 	}
 	lit += glow;
-	// The three lanes keep their light.
-	lit = fogged(lit, vAt, 1.0);
+	// The three lanes keep their light; in the final sprint keep mid-ground asphalt cooler than the sunrise sky.
+	lit = fogged(lit, vAt, !walk ? mix(1.0, 0.62, uSprint) : 1.0);
+	if (!walk && uSprint > 0.001) lit *= mix(vec3(1.0), vec3(0.72, 0.80, 1.04), uSprint * fadeBetween(56.0, 22.0, vClip.w));
 	color = vec4(mix(lit, dusk(lit), smoothstep(3.3, 4.4, abs(x))), 1.0);
 }`;
 
