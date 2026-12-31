@@ -2,7 +2,8 @@
 //   --out <dir>          where to write (default: screenshots/)
 //   --shots <a,b,...>    "title", "over" (or "over3.1": that long after the end), or seconds into the run, e.g. title,12.5,over
 //   --size <WxH>         default 1280x800
-//   --seed <n>           the street to ride (default 715)
+//   --seed <n>           the street to ride (default 365)
+//   --nerve <seconds>    how late the bot leaves the lane of a truck (default 0.12)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,9 +15,10 @@ const MAX_BYTES = 256 * 1024;
 const { values: options } = parseArgs({
   options: {
     out: { type: 'string', default: join(import.meta.dirname, '..', 'screenshots') },
-    shots: { type: 'string', default: 'title,43.15,over2' },
+    shots: { type: 'string', default: 'title,24.03,over2' },
     size: { type: 'string', default: '1280x800' },
-    seed: { type: 'string', default: '715' },
+    seed: { type: 'string', default: '365' },
+    nerve: { type: 'string', default: '0.12' },
   },
 });
 const [width, height] = options.size.split('x').map(Number);
@@ -53,7 +55,7 @@ async function playUntil(shot: string) {
     const { game, advance, steer, startGame } = neonPup;
     if (game.screen === 'title') startGame(${Number(options.seed)});
     for (let i = 0; i < 6000 && !(${reached}); i++) {
-      if (game.screen === 'playing' && game.countdown <= 0) fly(game.run, steer, true);
+      if (game.screen === 'playing' && game.countdown <= 0) fly(game.run, steer, true, ${Number(options.nerve)});
       advance(1 / 60);
     }
   }`);

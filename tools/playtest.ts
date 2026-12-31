@@ -12,6 +12,9 @@ const daring: number[] = [];
 let rushes = 0;
 const fed = { careful: 0, bold: 0, perfect: 0, windows: 0 };
 let boldCrashes = 0;
+let lifts = 0;
+let dives = 0;
+let afterLanding = 0;
 let crashes = 0;
 let wrongLength = 0;
 
@@ -32,15 +35,22 @@ for (let seed = 1; seed <= runs; seed++) {
 
   // The same street again, this time dashing out for every rush order.
   const bold = startRun(seed);
+  let landed = -9;
   while (!bold.over) {
     autopilot(bold, steer, true);
+    if (bold.aloft) landed = bold.time;
     stepRun(bold, step);
-    for (const event of bold.events) if (event.type === 'throw' || event.type === 'missed') fed.windows++;
+    for (const event of bold.events) {
+      if (event.type === 'throw' || event.type === 'missed') fed.windows++;
+      if (event.type === 'crash' && bold.time - landed < 0.7) afterLanding++;
+    }
     bold.events.length = 0;
   }
   daring.push(scoreOf(bold));
   rushes += bold.rushes;
   boldCrashes += bold.crashes;
+  lifts += bold.lifts;
+  dives += bold.dives;
   fed.bold += bold.fed;
   fed.perfect += bold.perfects;
 }
@@ -56,12 +66,14 @@ const dared = daring[Math.floor(daring.length / 2)]!;
 console.log(`daring runs: median ${dared}, rush orders per run ${(rushes / runs).toFixed(1)}, crashes ${(boldCrashes / runs).toFixed(2)}`);
 console.log(`owls fed per run: careful ${(fed.careful / runs).toFixed(1)}, daring ${(fed.bold / runs).toFixed(1)} of ${(fed.windows / runs).toFixed(1)}, perfect throws ${(fed.perfect / runs).toFixed(1)}`);
 
-// And a run nobody steers: it must still end on time, with a low score.
+console.log(`owl lifts per run ${(lifts / runs).toFixed(1)}, dives ${(dives / runs).toFixed(1)}, crashes on landing ${afterLanding}`);
+
+// And a run nobody steers: it must still end on time, and win nothing.
 const idle = startRun(7);
 while (!idle.over) stepRun(idle, step);
-console.log(`idle run: score ${scoreOf(idle)}, crashes ${idle.crashes}`);
+console.log(`idle run: score ${scoreOf(idle)}, crashes ${idle.crashes}, owls fed ${idle.fed}, hazards smashed ${idle.smashes}`);
 
-if (wrongLength > 0 || crashes / runs > 1 || dared < at(0.5) * 1.15) {
+if (wrongLength > 0 || crashes / runs > 1 || dared < at(0.5) * 1.15 || lifts < runs || afterLanding > 0 || scoreOf(idle) + idle.fed + idle.smashes > 0) {
   console.error('playtest failed');
   process.exitCode = 1;
 }

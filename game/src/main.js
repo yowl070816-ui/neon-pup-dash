@@ -1,15 +1,15 @@
 // Neon Pup Dash: title -> 60-second run -> game over -> restart. Joins the parts:
 // dodgeThrowSmash.js has the rules, stage.js draws the 3D street, titleHudGameOver.js the words and numbers over it.
-import { AIM, LANE_WIDTH, MAX_COMBO, bars, hash, nearestLane, nextToSmash, scoreOf, startRun, steer, stepRun } from './dodgeThrowSmash.js';
+import { AIM, LANE_WIDTH, MAX_COMBO, bars, besideLamp, dangerAhead, hash, nearestLane, nextToSmash, scoreOf, shopAt, startRun, steer, stepRun } from './dodgeThrowSmash.js';
 import { RUN_SECONDS, difficultyAt } from './risingDifficulty.js';
-import { SCORE_SETTLED, drawBanner, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen } from './titleHudGameOver.js';
+import { SCORE_SETTLED, drawBanner, drawDanger, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen } from './titleHudGameOver.js';
 import { createStage } from './stage.js';
 import { listenForMoves } from './input.js';
 import { createCamera } from './camera.js';
 import { KERB, STALLS, flightAt } from './street.js';
 import { boardColor, boardReacts, lightBoard } from './board.js';
 import { drawComet, igniteTurbo, smashHazard } from './turbo.js';
-import { AIM_FRAME, STREAK, add, addThrowArc, burst, celebrateStall, createSparks, drawWords, looseBoxes, say, spill, stepSparks } from './sparks.js';
+import { AIM_FRAME, STREAK, add, addThrowArc, burst, celebrateStall, createSparks, drawWords, liftOff, looseBoxes, say, spill, stepSparks, strikeGround } from './sparks.js';
 import { loadLetters } from './neonText.js';
 import { createSound } from './sound.js';
 import { BOARD, DANGER, DOOR, RUSH, SNACK, linear, lookOf, scaled } from './palette.js';
@@ -18,14 +18,14 @@ import { keep, recall } from './memory.js';
 
 const GATES_AT = [15, 30, 45, 50, 60];
 const STEP = 1 / 120;
-const COUNTDOWN = 1.5;
+const COUNTDOWN = 1.1;
 const GATE_AHEAD = [4, 4, 4, 4, 2.6];
 const FINISH = 5;
 const HOVER = 0.36;
 const SIZES = [1, 0.8, 0.62, 0.48, 0.36];
 const [GOLD, MINT, RED, BLUE, PALE] = ['#ffd84a', '#5dffb0', '#ff4d6a', '#6ab8ff', '#ffb0bd'];
 
-const CALM = { scorePop: 0, comboPop: 0, shake: 0, flash: 0, boost: 0, lean: 0, fade: 1, turbo: 0, front: 0 };
+const CALM = { scorePop: 0, comboPop: 0, shake: 0, flash: 0, boost: 0, lean: 0, fade: 1, turbo: 0 };
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
@@ -38,7 +38,7 @@ const game = {
 	screen: 'loading', loaded: 0, clock: 0, run: null, view: null, sparks: createSparks(), hits: new Map(), gates: [],
 	countdown: 0, banner: null, endedFor: 0, result: null, best: Math.max(0, Number(recall('best')) || 0),
 	feel: { ...CALM },
-	chase: 0, distance: 120, pupX: 0, landed: false, fled: false, leftover: 0, freeze: 0, hidden: false, paused: false, toast: null, quality: 1, gaps: { count: 0, sum: 0, first: 0, settled: false },
+	chase: 0, distance: 120, pupX: 0, landed: false, dazed: false, fled: false, leftover: 0, freeze: 0, hidden: false, paused: false, toast: null, quality: 1, gaps: { count: 0, sum: 0, first: 0, settled: false },
 };
 let stage = null;
 
@@ -51,7 +51,7 @@ function startGame(seed = Math.floor(Math.random() * 1e9)) {
 	game.screen = 'playing';
 	game.countdown = COUNTDOWN;
 	game.leftover = game.freeze = 0;
-	game.banner = { text: 'READY?', small: 'FEED THE OWLS. MIND THE RED LIGHTS.', color: '#37e6ff', age: 0, life: 0.95 };
+	game.banner = { text: 'READY?', small: 'FEED THE OWLS. MIND THE RED LIGHTS.', color: '#37e6ff', age: 0, life: 0.85 };
 	Object.assign(game.feel, CALM);
 	sound.play('count');
 }
@@ -108,7 +108,6 @@ function update(dt) {
 	for (const name of ['scorePop', 'comboPop', 'shake', 'flash']) feel[name] = Math.max(0, feel[name] - dt * 3.2);
 	feel.boost *= Math.exp(-dt * 2.6);
 	feel.turbo += ((game.screen === 'playing' && run.turbo > 0 ? 1 : 0) - feel.turbo) * Math.min(1, dt * 9);
-	feel.front = Math.max(0, Math.min(1, feel.front + (game.screen === 'playing' && run.turbo > 0.55 ? dt : -dt) / 0.35));
 	feel.fade = Math.min(1, feel.fade + dt / 0.9);
 	game.landed = false;
 	if (game.toast && (game.toast.left -= dt) <= 0) game.toast = null;
@@ -183,18 +182,19 @@ function react(run) {
 			sound.play('stall', { stall, side: event.side, perfect: event.perfect });
 			// Snapshot the completed parabolic throw ribbon so the connection from paw to window stays clear as it lands.
 			const from = stage ? hand(event.side) : [run.x + event.side * 0.35, 0.2, run.y + 1.2];
-			const to = [event.side * (KERB - 0.1), event.at - run.distance, 1.52];
+			const to = [event.side * (KERB - 0.1), event.at - run.distance, 0.95]; // under the box, so that it and her face stay clear
 			addThrowArc(sparks, Array.from({ length: 10 }, (_, i) => {
 				const t = i / 9;
 				return [0, 1, 2].map((k) => from[k] + (to[k] - from[k]) * t + (k === 2 ? 2.4 * t * (1 - t) : 0));
 			}), event.perfect);
-			burst(sparks, [at[0] - event.side * 0.35, at[1] - 0.3, at[2]], event.perfect ? 16 : 9, DOOR, event.perfect ? 4.4 : 3.4, { bit: { curb: event.side } });
+			burst(sparks, [at[0] - event.side * 0.35, at[1] - 0.3, 0.95], event.perfect ? 16 : 9, DOOR, event.perfect ? 4.4 : 3.4, { bit: { curb: event.side } });
 			celebrateStall(sparks, stall, at, event.side, DOOR, event.perfect);
 			// Off the beat he reads which way to correct the next one.
 			const how = event.perfect ? 'PERFECT! ' : event.off === null ? '' : event.off > 0 ? 'EARLY ' : 'LATE ';
 			say(sparks, over, `${how}+${event.points}`, MINT, event.perfect ? 48 : 40, 0.75);
 			feel.scorePop = feel.comboPop = 1;
 		} else if (event.type === 'crash') {
+			game.dazed = true;
 			burst(sparks, chest, 40, DANGER, 7);
 			burst(sparks, chest, 14, [1, 0.9, 0.7], 6);
 			for (let i = 0; i < 10; i++) {
@@ -232,11 +232,22 @@ function react(run) {
 			burst(sparks, [run.x, 0.4, 1.2], 14 * event.many, SNACK, 5, { ahead: 6 });
 			feel.scorePop = 1;
 		} else if (event.type === 'land') game.landed = true;
+		else if (event.type === 'lift') {
+			game.dazed = false;
+			liftOff(sparks, run);
+			game.banner = { text: 'OWL LIFT!', color: MINT, age: 0, life: 0.8 };
+			sparks.words = [];
+		} else if (event.type === 'strike') {
+			strikeGround(sparks, run, event.many);
+			feel.shake = 1;
+			game.freeze = calm ? 0 : 0.06;
+		}
 		else if (event.type === 'district') {
 			feel.fade = 0;
 			game.banner = { text: 'SPEED UP!', color: run.level.district.glow, age: 0, life: 1, share: 0.66 };
 		} else if (event.type === 'sprint') {
-			game.banner = { text: 'DOUBLE POINTS!', color: GOLD, age: 0, life: 1.2, share: 0.8 };
+			game.banner = { text: 'DOUBLE POINTS!', color: GOLD, age: 0, life: 0.9, share: 0.8 };
+			feel.fade = 0;
 			feel.flash = 0.5;
 		} else if (event.type === 'over') finishGame();
 	}
@@ -263,37 +274,40 @@ function render(dt) {
 	const pace = paceNow() + feel.turbo * 0.45;
 	const bend = calm ? [0, 0] : [Math.sin(distance * 0.0062) * 0.00115 * game.chase, -0.00042 + Math.sin(distance * 0.0041 + 1) * 0.00022];
 	const height = playing ? run.y : 0;
-	const front = smooth(feel.front);
-	const spin = Math.PI * (1 - smooth(game.chase) + front);
+	const spin = Math.PI * (1 - smooth(game.chase));
 	const lift = HOVER + (1 - game.chase) * 0.08 + height + Math.sin(clock * 3) * 0.018;
 	const turn = turnTimes(turnAbout([0, 0, 1], spin + -0.2 * (1 - game.chase) - feel.lean * 0.16), turnAbout([0, 1, 0], feel.lean * 0.17 + (1 - game.chase) * 0.12));
 	const eye = camera.step(dt, {
-		pupX: game.pupX, pupZ: height, lean: feel.lean, pace, chase: game.chase, shake: feel.shake, time: clock, aspect: canvas.width / canvas.height, calm, landed: game.landed, screen, front,
+		pupX: game.pupX, pupZ: height, lean: feel.lean, pace, chase: game.chase, shake: feel.shake, time: clock, aspect: canvas.width / canvas.height, calm, landed: game.landed, screen, aloft: playing && run.aloft && !run.diving, diving: playing && run.diving,
 	});
-	const look = lookOf(level.index, feel.fade);
+	const light = level.index + (level.sprint && playing ? 1 : 0);
+	const look = lookOf(light, feel.fade);
 	const over = screen === 'gameOver';
 	const proud = over && game.result.score >= 35000;
 	const pup = {
-		x: game.pupX, z: lift, turn, speed: riding ? run.speed : screen === 'title' ? 14 : 2.5, pace, hot: riding && run.combo >= MAX_COMBO, clear: riding && !front && roadIsClear(run), front,
-		loop: over ? (proud ? 'cheer' : 'sorry') : playing ? (feel.front > 0.4 ? 'gloat' : 'ride') : 'title',
+		x: game.pupX, z: lift, turn, speed: riding ? run.speed : screen === 'title' ? 14 : 2.5, pace, hot: riding && run.combo >= MAX_COMBO, clear: riding && roadIsClear(run),
+		loop: over ? (proud ? 'cheer' : 'sorry') : playing ? 'ride' : 'title',
+		aloft: riding && run.aloft, diving: riding && run.diving, lift: riding ? run.lift : 0,
 	};
 	stage.move.step(dt, pup);
 	const fleeing = screen === 'title' || (playing && game.fled && game.chase < 1);
 	fillSprites(look, pace, distance, playing, fleeing);
 	// In its last second the light stutters.
 	if (feel.turbo > 0.02) drawComet(stage.sprites, game.pupX, height, feel.turbo * (run.turbo < 1 && Math.sin(clock * 40) > 0 ? 0.35 : 1), clock);
-	lightBoard(game.sparks, stage.sprites, stage.move.board, { run, riding, pace, lean: feel.lean, boost: feel.boost, time: clock, dt, calm, way: front > 0.5 ? -1 : 1 });
-	const [fx, fy] = camera.project([game.pupX * front, 70 * (1 - front) ** 3, 1.4], bend);
+	lightBoard(game.sparks, stage.sprites, stage.move.board, { run, riding, pace, lean: feel.lean, boost: feel.boost, time: clock, dt, calm });
+	const [fx, fy] = camera.project([0, 70, 1.4], bend);
 	stage.draw({
-		view: eye, bend, run, time: clock, dt, distance, index: level.index, fade: feel.fade, sprint: playing && level.sprint, playing,
+		view: eye, bend, run, time: clock, dt, distance, index: light, fade: feel.fade, sprint: playing && level.sprint, playing,
 		width: canvas.width, height: canvas.height, quality: game.quality, hits: game.hits, gates: screen === 'title' ? [] : game.gates,
+			finishAt: game.gates.find(({ name }) => name === FINISH)?.at,
+		crew: playing ? { crew: run.crew, at: [game.pupX, 0, lift], aloft: run.aloft, diving: run.diving, lift: run.lift } : null,
 		pup, boardColor: boardColor(riding ? run : null, clock), turbo: feel.turbo,
 		// Red when hit; then a cold shimmer as long as nothing can hurt him.
-		pupFlash: !playing ? 0 : run.stun > 0.35 ? (run.stun - 0.35) * 3 : run.safe > 0 && Math.sin(clock * 34) > 0 ? -0.45 : 0,
+		pupFlash: !playing ? 0 : run.stun > 0.35 ? (run.stun - 0.35) * 3 : run.safe > 0 && game.dazed && Math.sin(clock * 18) > 0 ? -0.45 : 0, // pale now and then while he gets over a crash
 		wind: [0, -0.25 - pace * 0.9, 0], shells: Math.round((game.chase < 0.5 ? 22 : 12) * (game.quality < 0.7 ? 0.5 : 1)),
 		boxes: playing ? run.boxes : over && !proud ? 0 : 5, looseBoxes: over ? partyBoxes(proud) : screen === 'title' ? [thrownBox()] : looseBoxes(game.sparks), chaser: fleeing ? [smooth(game.chase), calm] : null, guests: over ? [game.endedFor, proud, view.wide] : null,
 		keyLight: 1.3 - game.chase * 0.2, moon: game.chase > 0.5 ? [0.0, 1, 0.155] : [0.155, 1, 0.255], moonSize: game.chase > 0.5 ? 0.15 : 0.2, rain: !calm,
-		hand, focus: [fx, 1 - fy], rush: calm ? 0 : pace * (1 - front * 0.65), bright: playing ? 0.95 : 1.06, dim: over ? 1 - 0.25 * Math.min(1, game.endedFor * 2) : 1,
+		hand, focus: [fx, 1 - fy], rush: calm ? 0 : pace, bright: playing ? 0.95 : 1.06, dusk: (over ? 0.64 : 0.55) * (1 - smooth(game.chase)) + 0.24 * smooth(game.chase),
 		flash: scaled(over ? [1, 0.9, 1] : [1, 0.16, 0.26], feel.flash * 0.2),
 	});
 
@@ -305,10 +319,11 @@ function render(dt) {
 			const [x, y] = camera.project(view.wide ? [game.pupX + 2.5, 0, at[2] - 1.75] : [game.pupX, -2, at[2] - 2.9], bend);
 			// On a wide screen at the edge he is farther from, clear of him and his lane.
 			const across = view.wide ? (game.pupX > 1.2 ? 0 : view.w) : x * view.w;
-			return [across, Math.max(view.wide ? 215 : 150, Math.min(view.h - 210, y * view.h))];
-		}, view.wide ? 1 : 0.68, view.w);
-		drawGameplayHud(ctx, view, run, feel);
-		if (game.banner) drawBanner(ctx, view, game.banner);
+			return [across, Math.max(view.wide ? 330 : 150, Math.min(view.h - 210, y * view.h))];
+		}, view.wide ? 1 : 0.68, view.w, !!dangerAhead(run)?.now);
+		const warned = drawDanger(ctx, view, run, (at) => camera.project(at, bend).map((v, i) => v * [view.w, view.h][i]), !!game.banner);
+		if (game.banner && !warned) drawBanner(ctx, view, game.banner);
+		drawGameplayHud(ctx, view, run, feel, warned || !!game.banner);
 	} else drawGameOverScreen(ctx, view, run, game.result, game.endedFor, clock);
 	if (screen !== 'playing' || game.toast) drawSoundHint(ctx, view, sound.isMuted(), game.toast);
 }
@@ -340,6 +355,7 @@ function fillSprites(look, pace, distance, playing, fleeing) {
 	for (const thing of playing ? game.run.things : []) {
 		const y = thing.at - game.run.distance;
 		if (thing.kind === 'window' && !thing.done) aimAt(sprites, thing, y);
+		if (thing.kind === 'truck' && !thing.done && y > 3 && y < 38) snort(sprites, thing, y);
 		if (thing.length !== undefined && !thing.wide && !thing.done && y > 4 && y < 60) paintSign(sprites, thing, y - 3.4);
 		if (!thing.rush || thing.taken) continue;
 		const strong = Math.min(1, Math.max(0, (y - 1) / 14)) * (0.8 + 0.2 * Math.sin(game.clock * 9));
@@ -396,23 +412,158 @@ function fillSprites(look, pace, distance, playing, fleeing) {
 			const [a, b] = [point(i / 9), point((i + 1) / 9)];
 			sprites.loose([...b, 0.02 + i * 0.008], [...a.map((v, k) => v - b[k]), STREAK], SNACK, (0.4 + i * 0.16) * (1 - Math.min(1, game.chase * 4)));
 		}
-	} else if (!playing) drawArrival(sprites);
+	} else if (!playing) {
+		drawArrival(sprites);
+		if (game.screen === 'gameOver' && game.result.score < 35000) drawDizzyStars(sprites);
+	}
 	const slant = playing ? game.run.speed * 0.012 : 0.02;
+	drawStreetAir(sprites, look, distance);
 	for (let i = 0; i < 170; i++) {
 		const fall = wrap(hash(i, 7) * 9 - game.clock * (9 + hash(i, 8) * 3), 9);
 		const y = wrap(hash(i, 9) * 26 - distance, 26) - 3;
-		sprites.loose([(hash(i, 10) - 0.5) * 13, y, fall, 0.006], [0, slant, 0.34, STREAK], [0.6, 0.72, 1], 0.16);
+		const wind = Math.sin(game.clock * 0.65 + y * 0.18) * 0.45;
+		const rx = (hash(i, 10) - 0.5) * 13 + wind * (1 - fall / 9);
+		// Rain passing near the sidewalk neon signs picks up their colour gently without cluttering the lanes.
+		const neonHit = Math.max(0, Math.min(1, (Math.abs(rx) - 3.2) / 2.2));
+		const tint = look.signs[i & 3];
+		const col = [0.6 + (tint[0] - 0.6) * neonHit * 0.65, 0.72 + (tint[1] - 0.72) * neonHit * 0.65, 1 + (tint[2] - 1) * neonHit * 0.65];
+		sprites.loose([rx, y, fall, 0.006], [wind * 0.14, slant, 0.34, STREAK], col, 0.16 + neonHit * 0.22);
 	}
 }
 
-/** The end of a shift: it rains snacks, or they lie all over the road. Left and right of him, never behind his legs. */
-const partyBoxes = (proud) => Array.from({ length: 26 }, (_, i) => {
-	const [side, y] = [hash(i, 31) * 2 - 1, 1.5 + hash(i, 32) * 4.4];
-	return {
-		at: [y * 0.157 + Math.sign(side) * (0.62 + y * 0.16) + side * 2.9, y, proud ? wrap(hash(i, 33) * 5 - game.clock * 0.9, 5) : 0.12], size: 0.46, heat: 1.3,
-		turn: turnTimes(turnAbout([0, 0, 1], i), turnAbout([1, 0, 0], proud ? game.clock * 2 + i : 1.5 + hash(i, 34) * 0.3)),
+const STEAM = 17;
+const CONE = 18;
+const KITCHENS = [0, 4];
+/** Two jets of breath out of the bull's nostrils, every other second. */
+function snort(sprites, thing, y) {
+	const beat = wrap(game.clock * 0.55 + thing.at * 0.31, 1);
+	for (let i = 0; i < 3; i++) {
+		const life = beat * 2.2 - i * 0.16;
+		if (life <= 0 || life >= 1) continue;
+		const power = Math.sin(life * Math.PI) * 0.55 * Math.min(1, (38 - y) / 10) * Math.min(1, (y - 3) / 3);
+		for (const s of [-1, 1]) {
+			sprites.loose([thing.lane * LANE_WIDTH + s * (0.14 + life * 0.62), y - 0.30 - life * 0.55, 1.70 - life * 0.42 + life * life * 0.40, 0.16 + life * 0.50], [0, 0, i * 0.37 + thing.at, STEAM], [1, 0.86, 0.90], power);
+		}
+	}
+}
+
+/** Soft neon-tinted steam, sidewalk lamp/sign light cones and distant layered mist bands, kept clear of driving lanes. */
+function drawStreetAir(sprites, look, distance) {
+	const t = game.clock;
+	const emit = (x, y, z, size, phase, tint, power) => {
+		const fade = Math.min(1, Math.max(0, (y - 2.5) / 5.5)) * Math.min(1, Math.max(0, (36 - y) / 10));
+		if (fade > 0.01) sprites.loose([x, y, z, size], [0, 0, phase, STEAM], tint, power * fade);
 	};
-});
+	for (const side of [-1, 1]) {
+		const edge = look.edges[side > 0 ? 1 : 0];
+		const coolTint = [edge[0] * 0.55 + 0.40, edge[1] * 0.55 + 0.42, edge[2] * 0.55 + 0.46];
+		// Storm-drain steam aligned with the 14 m staggered gutter grates, drifting outward onto the sidewalk.
+		const drainBase = Math.floor((distance + (side < 0 ? 3.5 : 10.5)) / 14) * 14;
+		for (let k = 0; k < 3; k++) {
+			const wy = drainBase + k * 14 - (side < 0 ? 3.5 : 10.5) + 7;
+			const id = Math.round(wy);
+			if (hash(id, side + 31) < 0.52) continue;
+			const y = wy - distance;
+			for (let p = 0; p < 2; p++) {
+				const life = wrap(t * 0.26 + hash(id, 40 + p), 1);
+				const sway = Math.sin(t * 0.7 + id + p * 2.1) * 0.18;
+				emit(side * (4.05 + life * 0.45) + sway, y, 0.20 + life * 1.15, 0.48 + life * 0.65, hash(id, 50 + p), coolTint, Math.sin(life * Math.PI) * 0.30);
+			}
+		}
+		// Sidewalk manhole steam aligned with the 21 m sidewalk covers.
+		const lidBase = Math.floor((distance + (side < 0 ? 0 : 10.5)) / 21) * 21;
+		for (let k = 0; k < 2; k++) {
+			const wy = lidBase + k * 21 - (side < 0 ? 0 : 10.5) + 10.5;
+			const id = Math.round(wy);
+			if (hash(id, side + 61) < 0.45) continue;
+			const y = wy - distance;
+			for (let p = 0; p < 2; p++) {
+				const life = wrap(t * 0.24 + hash(id, 70 + p), 1);
+				emit(side * (5.15 + life * 0.22), y + Math.sin(t * 0.5 + id) * 0.2, 0.22 + life * 1.45, 0.58 + life * 0.85, hash(id, 80 + p), coolTint, Math.sin(life * Math.PI) * 0.34);
+			}
+		}
+		// Steam from the noodle bar and the dumpling house, plus faint volumetric cones under street lamps and signs.
+		const shopBase = Math.floor(distance / 10) * 10;
+		for (let k = 0; k < 4; k++) {
+			const wy = shopBase + k * 10 + 5;
+			const plot = Math.floor(wy / 10);
+			const id = Math.round(wy);
+			const y = wy - distance;
+			const sign = look.signs[Math.abs(id) & 3];
+			if (KITCHENS.includes(shopAt(plot, side))) {
+				const warmTint = [0.78 + sign[0] * 0.22, 0.60 + sign[1] * 0.22, 0.42 + sign[2] * 0.22];
+				const life = wrap(t * 0.30 + hash(id, 99), 1);
+				emit(side * (5.45 - life * 0.35), y, 1.85 + life * 1.25, 0.55 + life * 0.85, hash(id, 107), warmTint, Math.sin(life * Math.PI) * 0.28);
+			}
+			// Faint volumetric light cone under every second street lamp and selected big storefront signs, strictly over the sidewalk.
+			if ((plot + (side > 0 ? 1 : 0)) % 2 === 0) {
+				const lampY = besideLamp(plot * 10, side) - distance;
+				const fade = Math.min(1, Math.max(0, (lampY - 5) / 6)) * Math.min(1, Math.max(0, (44 - lampY) / 10));
+				if (fade > 0.01) {
+					const lampTint = [edge[0] * 0.35 + 0.65, edge[1] * 0.35 + 0.62, edge[2] * 0.35 + 0.56];
+					sprites.loose([side * 4.28, lampY, 2.55, 1.65], [0, 0, 0, CONE], lampTint, 0.16 * fade);
+				}
+			} else if (hash(plot, side + 113) > 0.42) {
+				const fade = Math.min(1, Math.max(0, (y - 6) / 6)) * Math.min(1, Math.max(0, (44 - y) / 10));
+				if (fade > 0.01) {
+					const breath = 0.90 + 0.10 * Math.sin(t * 1.3 + plot);
+					sprites.loose([side * 5.25, y, 3.25, 1.95], [0, 0, 0, CONE], sign, 0.14 * breath * fade);
+				}
+			}
+		}
+	}
+	// Low wind-drifted sidewalk ground mist tinted by district neon, always clear of the three lanes.
+	for (let i = 0; i < 14; i++) {
+		const side = i & 1 ? 1 : -1;
+		const y = wrap(hash(i, 121) * 34 - distance, 34) + 2;
+		const drift = Math.sin(t * 0.45 + i * 1.7) * 0.45;
+		const sign = look.signs[i & 3];
+		const mistTint = [sign[0] * 0.45 + 0.38, sign[1] * 0.45 + 0.40, sign[2] * 0.45 + 0.46];
+		emit(side * (4.55 + hash(i, 127) * 1.15) + drift * 0.3, y, 0.42 + hash(i, 131) * 0.35, 1.15 + hash(i, 137) * 0.55, hash(i, 143), mistTint, 0.16);
+	}
+	// Two slow horizontal mist bands (45-110 m) tucked between roadside buildings and far towers to separate depth layers.
+	for (let i = 0; i < 16; i++) {
+		const side = i & 1 ? 1 : -1;
+		const deep = i >= 8;
+		const span = deep ? 35 : 30;
+		const start = deep ? 75 : 45;
+		const y = wrap(hash(i, 151) * span - distance * (deep ? 0.45 : 0.65), span) + start;
+		const fade = Math.min(1, Math.max(0, (y - start) / 7)) * Math.min(1, Math.max(0, (start + span - y) / 9));
+		if (fade <= 0.01) continue;
+		const drift = Math.sin(t * (deep ? 0.12 : 0.18) + i * 2.1) * (deep ? 2.2 : 1.4);
+		const x = side * ((deep ? 11.5 : 7.4) + hash(i, 157) * (deep ? 8.5 : 4.2)) + drift;
+		const z = (deep ? 9.5 : 5.5) + hash(i, 163) * (deep ? 9.5 : 6.0);
+		const size = (deep ? 9.5 : 6.4) + hash(i, 167) * (deep ? 4.2 : 2.8);
+		const base = deep ? look.low : look.haze;
+		const edge = look.edges[side > 0 ? 1 : 0];
+		const tint = [base[0] * 0.72 + edge[0] * 0.28, base[1] * 0.72 + edge[1] * 0.28, base[2] * 0.72 + edge[2] * 0.28];
+		sprites.loose([x, y, z, size], [0, 0, hash(i, 173), STEAM], tint, (deep ? 0.13 : 0.11) * fade);
+	}
+}
+
+/** The end of a shift: it rains snacks, or they lie all over the road, and one sits upside down on his dizzy head. */
+const partyBoxes = (proud) => {
+	// Left and right of him, never behind his legs.
+	const boxes = Array.from({ length: 26 }, (_, i) => {
+		const [side, y] = [hash(i, 31) * 2 - 1, 1.5 + hash(i, 32) * 4.4];
+		return {
+			at: [y * 0.157 + Math.sign(side) * (0.62 + y * 0.16) + side * 2.9, y, proud ? wrap(hash(i, 33) * 5 - game.clock * 0.9, 5) : 0.12], size: 0.46, heat: 1.3,
+			turn: turnTimes(turnAbout([0, 0, 1], i), turnAbout([1, 0, 0], proud ? game.clock * 2 + i : 1.5 + hash(i, 34) * 0.3)),
+		};
+	});
+	if (!proud) {
+		const top = stage.move.crown;
+		const wobble = Math.sin(game.clock * 2.2) * 0.10;
+		// Flipped 180 degrees so its open base sits crookedly atop Wonton's head like a lopsided hat.
+		boxes.push({
+			at: [top[0] - 0.08 + wobble * 0.22, top[1] - 0.18, top[2] + 0.44],
+			size: 0.62,
+			heat: 1.6,
+			turn: turnTimes(turnAbout([0, 0, 1], 0.35 + wobble), turnAbout([0, 1, 0], Math.PI - 0.42 + wobble)),
+		});
+	}
+	return boxes;
+};
 /** Business goes on: one box is on its way to the owl. */
 const thrownBox = () => ({
 	at: [0.96 + Math.sin(game.clock * 1.3) * 0.05, 0.1, 1.60 + Math.sin(game.clock * 2.1) * 0.09], size: 0.48, heat: 1.4,
@@ -444,6 +595,32 @@ function drawSweat(sprites) {
 	}
 }
 
+/** Orbiting golden stars and a faint dizzy halo circling Wonton's wobbling head after a rough low-score shift. */
+function drawDizzyStars(sprites) {
+	const on = 1 - smooth(game.chase);
+	if (on <= 0.01) return;
+	const top = stage.move.crown;
+	const cx = top[0];
+	const cy = top[1] - 0.14;
+	const cz = top[2] + 0.18;
+	const r = 0.64;
+	for (let i = 0; i < 6; i++) {
+		const a = game.clock * 2.1 + (i * Math.PI * 2) / 6;
+		const x = cx + Math.cos(a) * r;
+		const y = cy + Math.sin(a) * r * 0.68;
+		const z = cz + Math.sin(a * 2 + game.clock) * 0.07;
+		const tint = i % 2 === 0 ? SNACK : [1, 0.98, 0.88];
+		sprites.loose([x, y, z, 0.15 + 0.02 * Math.sin(a + game.clock * 2)], [0, 0, 0, 11], tint, 1.7 * on);
+	}
+	for (let i = 0; i < 18; i++) {
+		const a0 = game.clock * 2.1 + (i * Math.PI * 2) / 18;
+		const a1 = a0 + (Math.PI * 2) / 18;
+		const p0 = [cx + Math.cos(a0) * r, cy + Math.sin(a0) * r * 0.68, cz];
+		const p1 = [cx + Math.cos(a1) * r, cy + Math.sin(a1) * r * 0.68, cz];
+		sprites.loose([...p0, 0.022], [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2], STREAK], SNACK, 0.7 * on);
+	}
+}
+
 /** Behind the last screen: the way he came, still glowing. */
 function drawArrival(sprites) {
 	const on = 1 - smooth(game.chase);
@@ -469,7 +646,7 @@ function paintSign(sprites, { way = 'round', lane, span = lane }, y) {
 }
 
 /** Where a snack leaves him: his paw on that side, or the bag while a turbo has him turned round. */
-const hand = (side) => (game.run.turbo > 0 ? stage.move.bag.slot(4) : stage.move.hand(side));
+const hand = (side) => (stage.move.greeting ? stage.move.bag.slot(4) : stage.move.hand(side));
 
 /** Fine chamfered brackets tighten round the stall's window on the three beats. As they lock, the paw on its sign lights up too (street.js). */
 function aimAt(sprites, { side }, y) {

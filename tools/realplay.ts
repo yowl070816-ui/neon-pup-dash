@@ -38,7 +38,7 @@ try {
   while ((await look()).screen === 'playing' && Date.now() - began < 75000) await sleep(100);
   const seconds = (Date.now() - began) / 1000;
   const end = await look();
-  check(end.screen === 'gameOver' && Math.abs(seconds - 61.5) < 1.5, `a run takes 60 s after the countdown (measured ${seconds.toFixed(1)} s in all)`);
+  check(end.screen === 'gameOver' && Math.abs(seconds - 61.1) < 1.5, `a run takes 60 s after the countdown (measured ${seconds.toFixed(1)} s in all)`);
   const frames: number[] = await game.run('frames.slice(5).sort((a, b) => a - b)');
   const at = (share: number) => frames[Math.floor(frames.length * share)];
   check(at(0.95) < 25, `steady frames: median ${at(0.5).toFixed(1)} ms, 95% under ${at(0.95).toFixed(1)} ms`);

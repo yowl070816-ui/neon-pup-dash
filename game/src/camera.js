@@ -7,11 +7,6 @@ const CHASE = {
 	wide: { eye: [0, -5, 3.2], look: [0, 7, 0.6], fov: 0.8 },
 	tall: { eye: [0, -7.8, 4.7], look: [0, 6.0, 0.9], fov: 1.22 },
 };
-/** In a turbo he turns round to laugh at us: from higher up, so his lane shows over his head. */
-const ABOVE = {
-	wide: { eye: [0, -5.5, 4], look: [0, 7, 0.45] },
-	tall: { eye: [0, -8, 5.5], look: [0, 6, 0.9] },
-};
 /** The title: low before the board, with room behind him for what is after him. */
 const CHASED = {
 	wide: { eye: [-0.72, -3.2, 0.96], look: [-1.22, 0, 1.70], fov: 0.95 },
@@ -23,31 +18,34 @@ const HERO = {
 };
 
 export function createCamera() {
-	const state = { x: 0, dip: 0, dipSpeed: 0, roll: 0, rush: 0, still: CHASED };
+	const state = { x: 0, dip: 0, dipSpeed: 0, roll: 0, rush: 0, up: 0, plunge: 0, still: CHASED };
 	let view = null;
 
 	return {
 		/** `chase`: 0 looks at the pup's face, 1 rides behind it. */
-		step(dt, { pupX, pupZ, lean, pace, chase, shake, time, aspect, calm, landed, screen, front }) {
+		step(dt, { pupX, pupZ, lean, pace, chase, shake, time, aspect, calm, landed, screen, aloft, diving }) {
 			const shape = aspect > 0.95 ? 'wide' : 'tall';
 			state.x += (pupX * (shape === 'wide' ? 0.66 : 0.8) - state.x) * Math.min(1, dt * 9);
 			state.roll += ((calm ? 0 : -lean * 0.035) - state.roll) * Math.min(1, dt * 7);
 			state.rush += (pace - state.rush) * Math.min(1, dt * 2.5);
-			if (landed) state.dipSpeed -= 1.5;
+			// Carried by the owls, he keeps his place in the picture: the whole street is below him.
+			state.up += ((aloft ? 1 : 0) - state.up) * Math.min(1, dt * (aloft ? 7 : 11));
+			state.plunge += ((diving ? 1 : 0) - state.plunge) * Math.min(1, dt * (diving ? 16 : 6));
+			if (landed) state.dipSpeed -= 1.5 + state.plunge * 3.5;
 			state.dipSpeed += (-state.dip * 190 - state.dipSpeed * 17) * dt;
 			state.dip += state.dipSpeed * dt;
 
 			const k = ease(chase);
 			if (screen !== 'playing') state.still = screen === 'gameOver' ? HERO : CHASED;
-			const [hero, ride, above] = [state.still, CHASE, ABOVE].map((from) => from[shape]);
-			const between = (a, b, by = k) => a.map((v, i) => v + (b[i] - v) * by);
-			const eye = between(between(hero.eye, ride.eye), above.eye, front);
-			const look = between(between(hero.look, ride.look), above.look, front);
+			const [hero, ride] = [state.still, CHASE].map((from) => from[shape]);
+			const between = (a, b) => a.map((v, i) => v + (b[i] - v) * k);
+			const eye = between(hero.eye, ride.eye);
+			const look = between(hero.look, ride.look);
 			const out = Math.sin(k * Math.PI);
 			eye[0] += state.x * k - out * 1.2;
 			look[0] += (pupX * 0.35 + state.x * 0.5) * k;
-			eye[2] += (pupZ * 0.4 + state.dip) * k + out * 0.4;
-			look[2] += (pupZ * 0.55 + state.dip * 0.5) * k;
+			eye[2] += (pupZ * (0.4 + 0.62 * state.up) + state.dip) * k + out * 0.4;
+			look[2] += (pupZ * (0.55 + 0.27 * state.up) + state.dip * 0.5) * k;
 			if (!calm) {
 				eye[0] += Math.sin(time * 0.5) * 0.05 * (1 - k);
 				const jolt = shake * shake * 0.22 + state.rush * 0.006 * k;
@@ -55,7 +53,7 @@ export function createCamera() {
 				eye[2] += Math.cos(time * 83) * jolt;
 			}
 			eye[1] += state.rush * 0.55 * k;
-			const fov = hero.fov + (ride.fov - hero.fov) * k + state.rush * 0.16 * k;
+			const fov = hero.fov + (ride.fov - hero.fov) * k + (state.rush * 0.16 + state.plunge * 0.13) * k;
 			const matrix = times(perspective(fov, aspect, 0.25, 420), lookAt(eye, look, state.roll));
 			view = { matrix, back: new DOMMatrix(Array.from(matrix)).inverse().toFloat32Array(), eye, rush: state.rush };
 			return view;

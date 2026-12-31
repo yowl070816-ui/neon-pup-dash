@@ -21,7 +21,7 @@ export async function createStage(canvas, onProgress = () => {}) {
 	const programs = {};
 	for (const [name, vertex, fragment] of [
 		['thing', 'THING', 'THING'], ['thingShadow', 'THING', 'DARK'], ['pup', 'PUP', 'PUP'], ['pupShadow', 'PUP', 'DARK'], ['pool', 'POOL', 'POOL'], ['road', 'ROAD', 'ROAD'],
-		['sky', 'FULL', 'SKY'], ['tower', 'TOWER', 'TOWER'], ['sprite', 'SPRITE', 'SPRITE'], ['shrink', 'FULL', 'SHRINK'], ['grow', 'FULL', 'GROW'], ['lens', 'FULL', 'LENS'],
+		['holo', 'THING', 'HOLO'], ['sky', 'FULL', 'SKY'], ['tower', 'TOWER', 'TOWER'], ['sprite', 'SPRITE', 'SPRITE'], ['shrink', 'FULL', 'SHRINK'], ['grow', 'FULL', 'GROW'], ['lens', 'FULL', 'LENS'],
 	]) programs[name] = makeProgram(gl, name, glsl.UNIFORMS, glsl[vertex + '_VERTEX'], glsl[fragment + '_FRAGMENT']);
 
 	let loaded = 0;
@@ -156,6 +156,10 @@ export async function createStage(canvas, onProgress = () => {}) {
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.ONE, gl.ONE);
 		gl.depthMask(false);
+		gl.enable(gl.CULL_FACE);
+		use(gl, programs.holo, values);
+		for (const [name, { data, count }] of Object.entries(street.holos)) drawInstances(gl, sheets[0].mesh, data, count, props.info.things[name].first, props.info.things[name].count);
+		gl.disable(gl.CULL_FACE);
 		use(gl, programs.sprite, values);
 		drawQuads(sprites);
 		gl.depthMask(true);
@@ -216,7 +220,11 @@ export async function createStage(canvas, onProgress = () => {}) {
 			fit(width, height, quality);
 			const look = lookOf(index, fade);
 			street.lay({ look, distance, time, sprint, gates: scene.gates });
-			if (scene.playing) street.layRun(run, time, scene.hits, scene.hand);
+			if (scene.playing) {
+				street.layRun(run, time, scene.hits, scene.hand);
+				if (scene.crew) street.layCrew({ ...scene.crew, time, dt, run, bag: move.bag, crown: move.crown, sprites });
+				if (scene.finishAt) street.layWelcome(scene.finishAt - distance, run.fed, time);
+			}
 			if (scene.chaser) street.layChaser(time, ...scene.chaser);
 			if (scene.guests) street.layGuests(time, ...scene.guests);
 			street.layBoxes([...pack(dt, scene.boxes, scene.playing), ...scene.looseBoxes]);
@@ -226,13 +234,13 @@ export async function createStage(canvas, onProgress = () => {}) {
 
 			const shadowView = times(orthographic(6.5, 14, 0, 60), lookAt([KEY_FROM[0] * 30, 8 + KEY_FROM[1] * 30, KEY_FROM[2] * 30], [0, 8, 0], 0, [0, 1, 0]));
 			const common = {
-				uView: view.matrix, uUnview: view.back, uEye: view.eye, uBend: bend, uTime: time, uDistance: distance % 1080,
+				uView: view.matrix, uUnview: view.back, uEye: view.eye, uBend: bend, uTime: time, uDistance: distance % 108000,
 				uHaze: scaled(look.haze, 1), uAmbient: scaled(look.ambient, 0.42), uSky: scaled(look.middle, 0.8), uKey: scaled(look.key, scene.keyLight), uKeyFrom: KEY_FROM,
 				uTop: scaled(look.top, 0.8), uMiddle: scaled(look.middle, 0.75), uLow: scaled(look.low, 0.7),
 				uFogDepth: 0.018, uStreet: streetLight.texture, uShadow: shadow.texture, uShadowView: shadowView,
 				uSignA: look.signs[0], uSignB: look.trims[0], uRimColor: plus(scaled(look.edges[0], 1.4), RUSH, scene.turbo * 4),
 				uEdgeA: sprint ? [1, 0.55, 0.08] : look.edges[0], uEdgeB: sprint ? [1, 0.55, 0.08] : look.edges[1], uLine: sprint ? [1, 0.7, 0.2] : [0.75, 0.8, 1],
-				uSprint: sprint ? 1 : 0, uCalm: scene.playing ? 1 : 0.3, uPupX: scene.pup.x, uMoon: unit(scene.moon), uMoonSize: scene.moonSize,
+				uSprint: sprint ? 1 : 0, uCalm: scene.playing ? 1 : 0.3, uDusk: scene.dusk, uPupX: scene.pup.x, uAloft: scene.pup.aloft ? 1 : 0, uMoon: unit(scene.moon), uMoonSize: scene.moonSize,
 			};
 
 			gl.disable(gl.BLEND);
@@ -300,7 +308,7 @@ export async function createStage(canvas, onProgress = () => {}) {
 			full(programs.lens, {
 				uKeep: [(feet[0] + head[0]) / 2, (feet[1] + head[1]) / 2, tall * 0.5 * height / width, tall * 0.62],
 				uPicture: size.clean.texture, uBloom: halves[0].texture, uCenter: scene.focus, uRush: scene.rush, uTime: time % 10, uBright: scene.bright,
-				uTint: scene.flash, uAspect: width / height, uDim: scene.dim,
+				uTint: scene.flash, uAspect: width / height,
 			});
 		},
 	};

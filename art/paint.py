@@ -214,6 +214,14 @@ def graffiti(p, n, seed):
     return np.where((line | eyes | snout | grin)[:, None], rgb('#1c0f2c') * shade[:, None], out)
 
 
+def lit_paper(p, n, seed):
+    """A lantern seen lit: brightest round its belly, dim at both ends, with a thin wire hoop every few centimetres."""
+    glow = 0.30 + 0.70 * np.clip(1 - np.abs(n[:, 2]) ** 1.8, 0, 1)
+    hoop = smoothstep(0.30, 0.12, np.abs((p[:, 2] / 0.062) % 1 - 0.5))
+    fibre = 0.86 + 0.28 * fbm(p, 14, 3, 5)
+    return np.asarray(rgb('#fff3e0')) * (glow * fibre * (0.66 + 0.34 * (1 - hoop)))[:, None]
+
+
 def leaf(p, n, seed):
     return np.asarray(rgb('#3f8f4e')) * (0.5 + 0.9 * fbm(p, 16, 3, 3))[:, None] * (0.75 + 0.5 * seed)[:, None]
 
@@ -241,6 +249,8 @@ MATERIALS = {
     'cloth': (cloth('#d9455f', '#3a6fc4'), 0.9, 0), 'laundry': (cloth('#e9e4da', '#5fa7c4'), 0.9, 0), 'window': (window, 0.12, 0), 'glass': (dark_glass, 0.08, 0),
     'poster': (poster, 0.7, 0), 'goods': (goods, 0.5, 0), 'menu': (menu, 0.5, 0), 'leaf': (leaf, 0.7, 0), 'food': (food, 0.6, 0), 'neon': (lambda p, n, s: np.ones((len(p), 3)), 0.3, 0),
     'panel': (plain('#1f1a3a', 0.2, 0.15), 0.35, 0.2), 'lamp': (lambda p, n, s: np.ones((len(p), 3)), 0.3, 0), 'rubber': (plain('#1c1a26', 0.3, 0.2), 0.8, 0), 'cable': (plain('#15121f', 0.1, 0), 0.7, 0),
+    'lit paper': (lit_paper, 0.8, 0), 'fan': (plain('#23222e', 0.1, 0.1), 0.6, 0.2), 'bin green': (metal('#3f5a55', 0.2), 0.45, 0.2), 'dull blue': (metal('#46587c', 0.15), 0.45, 0.2), 'sack': (plain('#2b2735', 0.35, 0.2), 0.3, 0),
+    'enamel': (metal('#c9c3b4', 0.3), 0.4, 0.1), 'terrazzo': (plain('#9c94a4', 0.5, 0.4), 0.6, 0),
     'cardboard': (plain('#b98a58', 0.3, 0.35), 0.9, 0), 'plastic': (plain('#3d7fe0', 0.15, 0.3), 0.4, 0), 'clay pot': (plain('#b4603c', 0.3, 0.3), 0.85, 0), 'paper': (plain('#fff3d6', 0.1, 0.05), 0.8, 0),
     'screen': (lambda p, n, s: poster(p * 2.2, n, s), 0.1, 0), 'steam basket': (stripes('#d8a866', '#b8803f', 0.03, 2), 0.8, 0),
 }

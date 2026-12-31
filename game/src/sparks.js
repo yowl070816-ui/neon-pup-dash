@@ -25,6 +25,41 @@ export function add(sparks, bit) {
 	if (sparks.bits.length < MOST) sparks.bits.push({ age: 0, life: 0.6, size: 0.05, grow: 0, gravity: 0, drag: 0, streak: 0.03, kind: SPARK, power: 3, vx: 0, vy: 0, vz: 0, ...bit });
 }
 
+const FEATHER = [0.27, 1, 0.67];
+
+/** A broken octagon drawn flat on the pavement. Each dash expands from the same centre. */
+function shock(sparks, run, hit, many) {
+	const reach = hit ? 2.6 + Math.min(4, many) * 0.27 : 1.9;
+	const life = hit ? 0.38 : 0.28;
+	for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+		const path = [[0.26, 1], [0.66, 1], [1, 0.62], [1, 0.13]];
+		for (let i = 1; i < path.length; i++) {
+			const [a, b] = path[i - 1], [c, d] = path[i];
+			const edge = { x: run.x, a: sx * a, b: sy * b, dx: sx * (c - a), dy: sy * (d - b), reach };
+			add(sparks, { edge, x: run.x + edge.a * 0.6, y: 0.55 + edge.b, z: 0.075, kind: STREAK,
+				life, size: hit ? 0.09 : 0.065, color: i === 2 ? WHITE : FEATHER, power: hit ? 4 : 2.4, streak: 1 });
+		}
+	}
+	const count = hit ? 20 + 3 * Math.min(4, many) : 14;
+	for (let i = 0; i < count; i++) {
+		const side = i % 2 ? 1 : -1;
+		const spread = Math.sin(i * 2.4);
+		add(sparks, {
+			x: run.x + side * 0.54, y: 0.4 + spread, z: 0.12, kind: STREAK, life: life + 0.09 * spread,
+			vx: side * (hit ? 6 + i % 6 : 1.6), vy: run.speed * 0.48 + spread * 5, vz: hit ? 1.3 + i % 4 : 5 + i % 5,
+			gravity: hit ? 19 : 6, streak: 0.022, size: 0.037, grow: -0.05, power: 3.6, color: i % 3 ? FEATHER : WHITE,
+		});
+	}
+}
+
+export function liftOff(sparks, run) {
+	shock(sparks, run, false, 0);
+}
+
+export function strikeGround(sparks, run, many) {
+	shock(sparks, run, true, many);
+}
+
 export function burst(sparks, [x, y, z], count, color, power = 5, options = {}) {
 	for (let i = 0; i < count; i++) {
 		const turn = Math.random() * Math.PI * 2;
@@ -134,9 +169,10 @@ export function spill(sparks, at, count) {
 }
 
 export function say(sparks, at, text, color, size = 30, life = 0.7) {
+	if (text.endsWith('+0')) return;
 	// Replace an older tally of the same kind, even when a smash chain changes size.
 	const kind = text.startsWith('+') ? '+' : text.split(/[ !]/, 1)[0];
-	const priority = kind === 'RUSH' ? 41 : size;
+	const priority = kind === 'SPILLED' || kind === 'OUCH' ? 60 : kind === 'RUSH' ? 37 : size;
 	const words = sparks.words.filter((word) => word.kind !== kind);
 	words.unshift({ at: [...at], text, color, size, age: 0, life, kind, priority });
 	words.sort((a, b) => b.priority - a.priority);
@@ -147,6 +183,15 @@ export function say(sparks, at, text, color, size = 30, life = 0.7) {
 export function stepSparks(sparks, dt, ride) {
 	for (const bit of sparks.bits) {
 		bit.age += dt;
+		if (bit.edge) {
+			const e = bit.edge;
+			const radius = 0.6 + e.reach * (1 - (1 - Math.min(1, bit.age / bit.life)) ** 3);
+			bit.x = e.x + e.a * radius;
+			bit.y = 0.55 + e.b * radius - bit.age * 2;
+			bit.vx = e.dx * radius;
+			bit.vy = e.dy * radius;
+			continue;
+		}
 		const slow = Math.exp(-bit.drag * dt);
 		bit.vx *= slow;
 		bit.vy *= slow;
@@ -201,19 +246,21 @@ export function looseBoxes(sparks) {
 }
 
 /** wide: the screen; no word sticks out of it. */
-export function drawWords(ctx, sparks, project, scale, wide) {
+export function drawWords(ctx, sparks, project, scale, wide, quiet = false) {
 	if (!sparks.words.length) return;
 	const [first] = sparks.words;
 	for (const word of sparks.words) if (word.shown?.[2] !== wide || word.shown[3] !== scale) word.shown = null; // the page was turned or resized
 	const isWide = scale > 0.85;
 	const [anchor, top] = first.shown ?? project(first.at);
 	const maxWidth = isWide ? Math.min(wide * 0.36, 460) : wide - 28 * scale;
-	const rows = sparks.words.map((word, i) => {
+	// While an arrow says where to dodge, only the first line stays, and small.
+	const visible = quiet ? [first] : sparks.words;
+	const rows = visible.map((word, i) => {
 		const age = word.age / word.life;
 		const pop = age < 0.14 ? 0.82 + age * 2 : 1.1 - Math.min(0.1, (age - 0.14) * 0.55);
 		const width = textWidth(word.text, 1, { face: 'blade' });
-		const base = i || word.shown ? Math.min(isWide ? 24 : 28, word.size * 0.72) : (isWide ? word.size * 0.92 : word.size) * pop;
-		const size = Math.min(base * scale, maxWidth / (width + 1));
+		const base = i || word.shown ? Math.min(isWide ? 21 : 25, word.size * 0.65) : (isWide ? word.size * 0.92 : word.size) * pop;
+		const size = Math.min((quiet ? Math.min(base, 25) : base) * scale, maxWidth / (width + 1));
 		return { ...word, word, size, half: size * (width / 2 + 0.44), alpha: Math.min(1, (1 - age) * 3.2) };
 	});
 	// Align both rows on one centre. Reserve space for the leaning letters and the dark outline.
@@ -224,7 +271,23 @@ export function drawWords(ctx, sparks, project, scale, wide) {
 		// A second line stays where it is, and as small, when the first one goes.
 		if (row !== rows[0]) row.word.shown = [x, y, wide, scale];
 		ctx.save();
-		ctx.globalAlpha *= row.alpha;
+		ctx.globalAlpha *= row.alpha * (quiet ? 0.8 : 1);
+		// Subtle slanted dark backing slash keeps callouts sharp over bright signs and wet reflections.
+		const padX = row.size * 0.32;
+		const padY = row.size * 0.14;
+		const bw = row.half * 2 + padX;
+		const bh = row.size + padY * 2;
+		const lean = bh * 0.18;
+		const bx = x - bw / 2;
+		const by = y - padY;
+		ctx.fillStyle = 'rgba(10,4,32,0.52)';
+		ctx.beginPath();
+		ctx.moveTo(bx + lean, by);
+		ctx.lineTo(bx + bw + lean, by);
+		ctx.lineTo(bx + bw - lean, by + bh);
+		ctx.lineTo(bx - lean, by + bh);
+		ctx.closePath();
+		ctx.fill();
 		drawText(ctx, row.text, x, y, row.size, { face: 'blade', lean: 0.2, color: row.color, align: 'center', edge: '#0c0424' });
 		ctx.restore();
 		y += row.size * 1.18 + 10 * scale;

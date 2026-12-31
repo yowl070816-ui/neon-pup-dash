@@ -3,6 +3,7 @@
 Every face remembers its material, which neon colour it glows in, how strongly, and how much texture it deserves.
 """
 import math
+from contextlib import contextmanager
 
 import bpy
 import numpy as np
@@ -15,6 +16,22 @@ SLOTS = ['none', 'sign', 'trim', 'warm', 'white', 'danger', 'snack', 'door', 'ta
 SLOT = {name: i for i, name in enumerate(SLOTS)}
 
 
+# How a part moves in the game (see MOVES in game/src/shaders.js). Two numbers from 0 to 1 tell where on the part a corner lies.
+MOVES = ['still', 'cloth', 'hang', 'fan', 'chase', 'screen', 'letters', 'spin', 'frames', 'ticker', 'swing', 'bob']
+MOVE = {name: i for i, name in enumerate(MOVES)}
+
+
+def moving(name, corners, phase=0.0):
+    """corners: (across, along) of every corner, 0 to 1. phase: 0 to 1, so that no two move as one."""
+    corners = np.atleast_2d(np.asarray(corners, float))
+    return np.column_stack([np.full(len(corners), MOVE[name]), corners * 255, np.full(len(corners), phase * 255)])
+
+
+def frame(k, count):
+    """For neon that is lit in turns: picture k of count."""
+    return moving('frames', (k / 255, count / 255))
+
+
 class Kit:
     def __init__(self, seed=1):
         self.verts, self.faces, self.normals = [], [], []
@@ -24,10 +41,35 @@ class Kit:
         self.move = np.eye(4)
         self.names = []
         self.taken = []  # how much room each part takes up
+        self.moves = []  # four numbers a corner: how it moves
+        self.spin = None
+
+    @contextmanager
+    def spinning(self, x, y, phase=0.0):
+        """What is made inside turns about the upright line at x (0 to -2.5) and y (0 to 10), steps of 1 and 4 cm."""
+        self.spin = moving('spin', (-x / 2.55, y / 10.2), phase)
+        yield
+        self.spin = None
+
+    @contextmanager
+    def swinging(self, y, z, phase=0.0):
+        """What is made inside hangs from y (0 to 10) and z (0 to 15) and swings along the street, steps of 4 and 6 cm."""
+        self.spin = moving('swing', (y / 10.2, z / 15.3), phase)
+        yield
+        self.spin = None
+
+    @contextmanager
+    def bobbing(self, out, up, phase=0.0):
+        """What is made inside goes out from the wall and up by so many metres (0 to 0.6) and comes back, about once in 4 seconds."""
+        self.spin = moving('bob', (out / 0.6, up / 0.6), phase)
+        yield
+        self.spin = None
 
     # ---- one lump of faces ----
-    def add(self, verts, faces, mat, glow=None, share=1.0, normals=None, seed=None):
+    def add(self, verts, faces, mat, glow=None, share=1.0, normals=None, seed=None, move=None):
         verts = np.asarray(verts, float) @ self.move[:3, :3].T + self.move[:3, 3]
+        move = self.spin if move is None else move
+        self.moves.append(np.zeros((len(verts), 4)) if move is None else np.broadcast_to(move, (len(verts), 4)))
         if verts[:, 0].min() < -0.1:
             self.taken.append((verts.min(axis=0), verts.max(axis=0)))
         if mat not in self.names:
@@ -108,9 +150,13 @@ class Kit:
             out.append(face if np.cross(b_ - a, c - a) @ (v[face].mean(axis=0) - middle) > 0 else face[::-1])
         self.add(v, out, mat, **rest)
 
-    def tube(self, points, radius, mat, sides=6, caps=True, **rest):
+    def tube(self, points, radius, mat, sides=6, caps=True, flow=None, **rest):
+        """flow: (move, phase), counted along its length."""
         points = np.asarray(points, float)
         n = len(points)
+        if flow:
+            far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
+            rest['move'] = np.repeat(moving(flow[0], np.stack([0 * far, far / far[-1]], axis=1), flow[1]), sides, axis=0)
         radius = np.broadcast_to(radius, n)
         ahead = np.gradient(points, axis=0)
         ahead /= np.maximum(np.linalg.norm(ahead, axis=1, keepdims=True), 1e-9)
@@ -159,7 +205,7 @@ class Kit:
         self.lathe(np.stack([np.cos(turns) * radius, np.sin(turns) * radius * squash], axis=1), center, mat, sides, **rest)
 
     def wall(self, origin, right, up, width, height, holes, depth, mat, reveal=None, **rest):
-        """A flat wall with rectangular holes (u0, v0, u1, v1), each with sides running `depth` into the wall."""
+        """A flat wall with rectangular holes (u0, v0, u1, v1), each with sides running depth into the wall."""
         origin, right, up = (np.asarray(a, float) for a in (origin, right, up))
         inward = -np.cross(right, up)
         us = sorted({0, width, *[h[0] for h in holes], *[h[2] for h in holes]})
@@ -190,7 +236,7 @@ class Kit:
         return lambda p, d=0.0: origin + np.outer(np.atleast_2d(p)[:, 0] * unit, right) - np.outer(np.atleast_2d(p)[:, 1] * unit, up) + out * d, out
 
     def plate(self, shape, at, out, low, high, face, side, glow=None, share=0.5, shift=(0, 0)):
-        """A letter cut from thick sheet: `face` in front, `side` round its edges."""
+        """A letter cut from thick sheet: face in front, side round its edges."""
         self.add(at(shape.at + shift, high), shape.tris, face, glow=glow, share=share, normals=np.tile(out, (len(shape.at), 1)))
         for loop in shape.loops:
             n = len(loop)
@@ -201,9 +247,9 @@ class Kit:
             start = (loop[:1] + loop[-1:]) / 2  # close the ring in the middle of an edge, not at a corner
             self.tube(at(np.concatenate([start, loop, start]), high), radius, 'neon', sides, caps=False, glow=(slot, power), share=0.2)
 
-    def words(self, text, origin, right, up, size, face='blade', how='solid', slot='sign', power=0.8, second='white', align='center', gap=None, down=False, stand=0.05, thick=None):
+    def words(self, text, origin, right, up, size, face='blade', how='solid', slot='sign', power=0.8, second='white', align='center', gap=None, down=False, stand=0.05, thick=None, in_turn=False):
         """A name on a wall. face: which alphabet. how: 'solid' lit letters, 'hollow' dark ones ringed with tube, 'both',
-        'dark' letters before a lit panel, 'glitch' torn and doubled, 'triple' thin glass, 'dots' lamps. down: stacked."""
+        'dark' letters before a lit panel, 'glitch' torn and doubled, 'triple' thin glass, 'strands' noodles, 'dots' lamps. down: stacked."""
         unit = size / 6
         thick = size * 0.10 if thick is None else thick
         origin, right, up = (np.asarray(a, float) for a in (origin, right, up))
@@ -218,10 +264,14 @@ class Kit:
         wide = [2.4 if c == ' ' else 4.8 if face == 'lamps' else letters.letter(face, c)[1] for c in text]
         total = sum(wide) + gap * (len(text) - 1)
         x, y = {'center': -total / 2, 'left': 0, 'right': -total}[align], 0.0
-        for char, w in zip(text, wide):
+        for i, (char, w) in enumerate(zip(text, wide)):
+            before = len(self.moves)
             if char != ' ':
                 at, out = self.on(origin + right * (-w / 2 if down else x) * unit - up * y * unit, right, up, unit)
                 self.letter(char, at, out, unit, face, how, slot, power, second, stand, thick)
+            if in_turn:  # its letters light one after another
+                for k in range(before, len(self.moves)):
+                    self.moves[k] = np.broadcast_to(moving('letters', (0, 0), i / len(text)), self.moves[k].shape)
             if down:
                 y += 7.7
             else:
@@ -239,8 +289,8 @@ class Kit:
                     elif how == 'dots':
                         self.add(at(p + letters.ball(0.34, 6), stand), [range(6)], 'lamp' if on else 'rubber', glow=(slot, power) if on else None, share=0.06, normals=np.tile(out, (6, 1)))
             return
-        if how == 'triple':
-            for line in letters.deco_lines(char):
+        if how in ('triple', 'strands'):
+            for line in letters.strands(char) if how == 'strands' else letters.deco_lines(char):
                 self.tube(at(line, stand), unit * 0.17, 'neon', 5, glow=(slot, power), share=0.2)
             return
         if how == 'glitch':
@@ -303,5 +353,8 @@ class Kit:
         pack.add('normal', np.concatenate([normal[first], np.zeros((len(first), 1), np.int8)], axis=1), 4)
         pack.add('uv', uv[loops][first].astype(np.uint16), 2)
         pack.add('look', look[first], 4)
+        moves = np.concatenate(self.moves)
+        if moves.any():
+            pack.add('part', np.clip(np.round(moves[of[loops][first]]), 0, 255).astype(np.uint8), 4)
         pack.add('index', inverse.astype(np.uint32).ravel(), 1)
         return n

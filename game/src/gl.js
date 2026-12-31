@@ -1,6 +1,6 @@
 // A thin layer over WebGL2: programs, pictures, meshes.
 
-export const PLACES = { position: 0, normal: 1, uv: 2, look: 3, bones: 4, weights: 5, comb: 6, row0: 7, row1: 8, row2: 9, tintA: 10, tintB: 11 };
+export const PLACES = { position: 0, normal: 1, uv: 2, look: 3, bones: 4, weights: 5, comb: 6, row0: 7, row1: 8, row2: 9, tintA: 10, tintB: 11, part: 12 };
 
 export function makeProgram(gl, name, shared, vertex, fragment) {
 	const program = gl.createProgram();
@@ -90,7 +90,7 @@ export async function loadPicture(gl, url, { srgb = true, repeat = false, larges
 }
 
 
-const SHAPES = { position: [3, false], normal: [4, true], uv: [2, true], look: [4, false], bones: [4, false], weights: [4, true], comb: [4, true] };
+const SHAPES = { position: [3, false], normal: [4, true], uv: [2, true], look: [4, false], bones: [4, false], weights: [4, true], comb: [4, true], part: [4, false] };
 
 /** Arrays by attribute name, with `index`. `instanced` leaves room for three rows of a matrix and two tints. */
 export function makeMesh(gl, arrays, instanced = false) {

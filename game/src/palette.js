@@ -1,22 +1,26 @@
-// The light of each district, in linear colour.
+// The light of each district and of the final sprint, in linear colour.
 
 // One family of colours each: red, gold and green light belong to hazards, snacks and the owls' windows.
 const LOOKS = [
 	{ // Lantern Row: indigo night
 		top: '#0a0630', middle: '#381f8c', low: '#a04fc0', haze: '#6646bc', ambient: '#5a50ac', key: '#ffe8d0', edges: ['#7a6cff', '#5a8cff'],
-		signs: ['#8a5cff', '#6a6cff', '#a050f0', '#5a80ff'], trims: ['#4fb0ff', '#ffc080', '#8a7bff', '#58c8f0'],
+		signs: ['#8a5cff', '#6a6cff', '#a050f0', '#5a80ff'], trims: ['#4fb0ff', '#ffc080', '#ff58d0', '#58c8f0'],
 	},
 	{ // Noodle Docks: deep teal water light
-		top: '#02101f', middle: '#06406e', low: '#20b0a8', haze: '#1a8494', ambient: '#2c6c8c', key: '#eaf5ff', edges: ['#19c3e8', '#19c3e8'],
-		signs: ['#12b9e8', '#2f9ce0', '#25c8b8', '#3f8cff'], trims: ['#9fe4ff', '#58a8ff', '#40c8d0', '#ffd0a0'],
+		top: '#01141c', middle: '#04505e', low: '#18c09a', haze: '#0f8c84', ambient: '#1c7c80', key: '#eaf5ff', edges: ['#19c3e8', '#19c3e8'],
+		signs: ['#12c4d8', '#1fa8d0', '#20ccaa', '#2f9cf0'], trims: ['#9fe4ff', '#58a8ff', '#ff62c0', '#ffd0a0'],
 	},
 	{ // Arcade Hill: electric blue
-		top: '#040a3c', middle: '#1a34a8', low: '#5a90ff', haze: '#3a60d4', ambient: '#445cb4', key: '#eceaff', edges: ['#4f8dff', '#4f8dff'],
-		signs: ['#3f7cff', '#5a5cff', '#2fa0ff', '#7a7cff'], trims: ['#7fd0ff', '#a098ff', '#5ab0ff', '#d0e0ff'],
+		top: '#02083e', middle: '#0c2cb4', low: '#3f7cff', haze: '#2450dc', ambient: '#2c50c0', key: '#eceaff', edges: ['#4f8dff', '#4f8dff'],
+		signs: ['#3f7cff', '#5a5cff', '#2fa0ff', '#7a7cff'], trims: ['#7fd0ff', '#e45cff', '#5ab0ff', '#d0e0ff'],
 	},
 	{ // Sunrise Line: the night gives way
-		top: '#3a1c6c', middle: '#a8508c', low: '#ffb070', haze: '#b4749c', ambient: '#80589c', key: '#ffd8b0', edges: ['#ff9ec8', '#ff9ec8'],
-		signs: ['#b07cf0', '#8f7cff', '#c890e0', '#7a90ff'], trims: ['#8ad0ff', '#ffe0b0', '#b09cff', '#c0b0ff'],
+		top: '#4a1450', middle: '#b83c74', low: '#ff9468', haze: '#c4587c', ambient: '#94487c', key: '#ffd8b0', edges: ['#ff9ec8', '#ff9ec8'],
+		signs: ['#e070d8', '#b478ff', '#f088b8', '#9088ff'], trims: ['#8ad0ff', '#ffe0b0', '#d45cff', '#ffc0d8'],
+	},
+	{ // The final sprint: the sun is up behind the last gate
+		top: '#5c2c58', middle: '#e07848', low: '#ffd070', haze: '#e08c58', ambient: '#a86c60', key: '#ffe4b0', edges: ['#ffb060', '#ffb060'],
+		signs: ['#f08c60', '#d078c0', '#ffa860', '#b07cf0'], trims: ['#ffe0b0', '#8ad0ff', '#ffb070', '#ffc0d8'],
 	},
 ];
 

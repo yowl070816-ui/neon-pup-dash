@@ -26,6 +26,7 @@ export function createSound() {
 	let out, music, pump, tint, echo, noise, wind;
 	let muted = recall('muted') === '1';
 	let playing = false;
+	let flying = false, diving = false;
 	let stepIndex = 0;
 	let nextStep = 0;
 	let level = 0;
@@ -164,7 +165,7 @@ export function createSound() {
 		const chord = [...triad, triad[0] + 12, triad[1] + 12];
 
 		if (step === 0) for (const note of triad) tone(when, pitch(note + 12), sixteenth * 15, { type: 'sawtooth', gain: playing ? 0.075 : 0.085, cutoff: 1100 + level * 350, attack: 0.12, detune: 9, bus: pump, pan: note / 14 });
-		if (playing || step % 2 === 0) tone(when, pitch(chord[ARP[step]] + 24), sixteenth * 1.8, { type: 'square', gain: 0.1, cutoff: 2200 + level * 800, close: 1000, bus: pump, pan: step % 4 < 2 ? -0.45 : 0.45, wet: 0.3 });
+		if ((playing && !flying) || step % 2 === 0) tone(when, pitch(chord[ARP[step]] + 24), sixteenth * 1.8, { type: 'square', gain: 0.1, cutoff: 2200 + level * 800, close: 1000, bus: pump, pan: step % 4 < 2 ? -0.45 : 0.45, wet: 0.3 });
 		if (!playing) return;
 
 		if (step % 4 === 0) {
@@ -182,7 +183,7 @@ export function createSound() {
 		else if (level >= 1) hiss(when, 0.03, { gain: step % 2 ? 0.08 : 0.12, from: 9500, type: 'highpass', bus: pump, pan: -0.2 });
 
 		const low = BASS[step];
-		if (low !== null) tone(when, pitch(root + low - 12), sixteenth * 1.5, { type: 'sawtooth', gain: 0.17, cutoff: 1700 + level * 350, close: 420, bus: pump });
+		if (low !== null && (!flying || step % 4 === 0)) tone(when, pitch(root + low - 12), sixteenth * 1.5, { type: 'sawtooth', gain: 0.17, cutoff: 1700 + level * 350, close: 420, bus: pump });
 
 		// Answer the kick on the offbeat and let the hats run ahead of the next beat.
 		if (level === 4 && step % 4 === 2) {
@@ -339,6 +340,42 @@ export function createSound() {
 			tint.frequency.setValueAtTime(420, t);
 			tint.frequency.exponentialRampToValueAtTime(16000, t + 1.1);
 		},
+		crew: (t) => {
+			// Four soft calls answer the last delivery chime.
+			[12, 19, 24, 31].forEach((n, i) => tone(t + 0.10 + i * 0.067, pitch(n + 2), 0.21, {
+				type: 'sine', gain: 0.24, to: pitch(n), pan: (i - 1.5) * 0.27, wet: 0.24, attack: 0.018,
+			}));
+		},
+		lift: (t) => {
+			flying = true;
+			for (const side of [-1, 1]) {
+				for (let i = 0; i < 3; i++) hiss(t + i * 0.16, 0.16, { from: 530, to: 3600, swell: true, gain: 0.29 - i * 0.055, pan: side * 0.68 });
+				tone(t, pitch(7), 0.56, { type: 'sine', to: pitch(31), gain: 0.18, attack: 0.065, pan: side * 0.32, detune: 4 });
+			}
+			bell(t + 0.23, 36, 0.15, 0.38);
+		},
+		letGo: (t) => {
+			flying = false;
+			bell(t, 31, 0.21, 0.33, -0.32);
+			bell(t + 0.095, 24, 0.23, 0.38, 0.32);
+		},
+		dive: (t) => {
+			flying = false;
+			diving = true;
+			// Give the descending whistle a gap between the beat and the impact.
+			music.gain.setTargetAtTime(0.4, t, 0.008);
+			music.gain.setTargetAtTime(0.84, t + 0.13, 0.065);
+			hiss(t, 0.15, { gain: 0.48, from: 5800, to: 650 });
+			tone(t, pitch(39), 0.145, { type: 'sine', gain: 0.29, to: pitch(14), attack: 0.026, wet: 0.08 });
+			tone(t, pitch(31), 0.155, { to: pitch(-5), gain: 0.48, cutoff: 2800, close: 480, attack: 0.018 });
+		},
+		strike: (t, { many = 0 }) => {
+			diving = false;
+			tone(t, 171, 0.44, { type: 'sine', gain: 0.67, to: 39, attack: 0.003 });
+			tone(t, 322, 0.15, { gain: 0.28, to: 88, cutoff: 1900 });
+			hiss(t, 0.21, { gain: 0.53, from: 4300, to: 590 });
+			for (let i = 0; i < Math.min(4, many); i++) bell(t + 0.044 + i * 0.039, [19, 24, 27, 31][i], 0.16, 0.26, i % 2 ? -0.45 : 0.45);
+		},
 		turbo: (t) => {
 			hiss(t, 0.7, { gain: 0.5, from: 400, to: 9000 });
 			tone(t, 90, 0.9, { type: 'sine', gain: 0.7, to: 30 });
@@ -392,13 +429,16 @@ export function createSound() {
 		near,
 		isMuted: () => muted,
 		play(name, detail = {}) {
+			// A dive can hit several hazards on one beat. Give them a single impact.
+			if (diving && (name === 'land' || name === 'smash')) return;
 			if (ctx && effects[name]) effects[name](ctx.currentTime + 0.005, detail);
 		},
 		/** `now` is the layer 0..4; `pace` and `lean` drive the wind. */
 		tickMusic(isRunning, now, pace = 0, lean = 0, turbo = false) {
 			if (!ctx || ctx.state !== 'running') return;
 			if (isRunning && !playing) stepIndex = 0;
-			playing = isRunning;
+			if (!isRunning) flying = diving = false;
+		playing = isRunning;
 			level = now;
 			key = isRunning ? (level === 4 ? 2 : 0) + (turbo ? 5 : 0) : 0;
 			const t = ctx.currentTime;

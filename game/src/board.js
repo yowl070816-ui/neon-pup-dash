@@ -23,15 +23,15 @@ export function shock(sparks, x, color, power) {
 }
 
 /** boost: 1 just after a launch, fading. */
-export function lightBoard(sparks, sprites, { at, turn }, { run, riding, pace, lean, boost, time, dt, calm, way }) {
-	const on = ([x, y, z]) => plus(at, turned(turn, [x, y * way, z]));
+export function lightBoard(sparks, sprites, { at, turn }, { run, riding, pace, lean, boost, time, dt, calm }) {
+	const on = (point) => plus(at, turned(turn, point));
 	const color = boardColor(riding ? run : null, time);
 	const wild = riding && run.combo >= MAX_COMBO;
 
 	const long = 0.3 + pace * 0.65 + boost * 1.3;
 	JETS.forEach((jet, i) => {
 		const flicker = calm ? 1 : 0.8 + 0.2 * Math.sin(time * 71 + i * 2) + 0.12 * Math.sin(time * 113 + i);
-		const flame = turned(turn, [0, -long * flicker * way, -0.1]);
+		const flame = turned(turn, [0, -long * flicker, -0.1]);
 		sprites.loose([...on(jet), 0.1 + boost * 0.07], [...flame, STREAK], color, 2.6 * flicker);
 		sprites.loose([...on(jet), 0.04 + boost * 0.03], [...flame.map((v) => v * 0.6), STREAK], WHITE, 3 * flicker);
 		sprites.loose([...on(jet), 0.2], [0, 0, 0, SPARK], color, 1.6);
@@ -46,7 +46,10 @@ export function lightBoard(sparks, sprites, { at, turn }, { run, riding, pace, l
 	for (let i = 1; i < trail.length; i++) {
 		const [a, b] = [trail[i - 1], trail[i]];
 		const share = i / trail.length;
-		for (const side of a.wild ? [-0.2, 0, 0.2] : [-0.16, 0.16]) sprites.loose([a.x + side, a.y, a.z, 0.035 + 0.05 * share], [b.x - a.x, b.y - a.y, b.z - a.z, STREAK], a.color, 1.5 * share * share);
+		// What he left up in the air fades as he dives, or the camera would fall through it.
+		const below = Math.max(0, 1 - Math.max(0, a.z - at[2] - 0.35) * 1.4);
+		if (!below) continue;
+		for (const side of a.wild ? [-0.2, 0, 0.2] : [-0.16, 0.16]) sprites.loose([a.x + side, a.y, a.z, 0.035 + 0.05 * share], [b.x - a.x, b.y - a.y, b.z - a.z, STREAK], a.color, 1.5 * share * share * below);
 	}
 	if (!riding) return;
 	const [x, y, z] = on([0, -0.8, 0.12]);

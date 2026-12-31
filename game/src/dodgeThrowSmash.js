@@ -2,7 +2,7 @@
 import { RUN_SECONDS, difficultyAt } from './risingDifficulty.js';
 
 /** What each thing pays, before the combo multiplies it. */
-const POINTS = { box: 10, rush: 200, owlFed: 150, close: 75, smash: 60, move: 120 };
+const POINTS = { box: 10, rush: 200, owlFed: 150, close: 75, smash: 60, move: 120, sky: 90 };
 /** More for every box in a row that a full bag has no room for. */
 const SPARE_BONUS = 15;
 export const LANE_WIDTH = 2.3;
@@ -12,6 +12,17 @@ export const MAX_COMBO = 8;
 export const TURBO_CHARGE = 3;
 export const TURBO_SECONDS = 4.5;
 const TURBO_SPEED = 1.14;
+/** Only a rider who has touched a key this lately earns anything: standing still wins neither metres, boxes nor a turbo. */
+const AWAKE_SECONDS = 4;
+/** Owls he fed by hand fly along with him. This many can lift him: jump, and once more in the air. */
+export const CREW = 4;
+export const LIFT_SECONDS = 2.2;
+export const LIFT_HEIGHT = 4;
+/** What hangs in the sky for him, from so long after he takes off, so far apart. */
+const SKY_BOXES = { first: 0.5, every: 0.27, many: 6 };
+/** Down in the air dives: where he lands, everything this close ahead is thrown out of the way. */
+const DIVE_SPEED = 32;
+const DIVE_REACH = 0.6;
 /** A throw is perfect this many seconds before he passes the window. */
 export const AIM = 0.36;
 const PERFECT = 0.075;
@@ -39,6 +50,12 @@ const SLIDE_SECONDS = 0.55;
 const LAUNCH = 16.4;
 const BUFFER_SECONDS = 0.16;
 const DARE_SECONDS = 0.38;
+/** So long before it arrives, a hazard in his lane is counted down. */
+const DANGER_SECONDS = 1.1;
+/** Two keys take longer. */
+const FAR_DODGE_SECONDS = 0.8;
+/** Room behind one hazard to slip in before the next. */
+const SLIP_SECONDS = 0.2;
 
 /**
  * What stands in the way. way: how to clear it in its own lane; without one, go round. wide: bars the whole street.
@@ -62,11 +79,12 @@ const SERIES_NOTICE = 1.5;
 export function startRun(seed = 1, start = 0) {
 	const run = {
 		start, random: seededRandom(seed), level: difficultyAt(0),
-		time: 0, distance: 0, speed: 12, over: false,
+		time: 0, distance: 0, ridden: 0, speed: 12, over: false,
 		lane: 0, x: 0, y: 0, vy: 0, slide: 0, stun: 0, safe: 0,
-		wish: null, wishLeft: 0, charge: 0, turbo: 0, chain: 0, smashes: 0,
+		wish: null, wishLeft: 0, pressed: -9, charge: 0, turbo: 0, chain: 0, smashes: 0,
+		crew: 0, lift: 0, aloft: false, diving: false, lifts: 0, dives: 0,
 		boxes: 0, spare: 0, combo: 0, points: 0,
-		fed: 0, perfects: 0, rushes: 0, bestCombo: 0, crashes: 0,
+		fed: 0, perfects: 0, rushes: 0, bestCombo: 0, crashes: 0, bumps: [], closeCalls: 0, handFed: false,
 		things: [], flights: [], events: [], pathLane: 0, rows: 0, windows: Math.abs(Math.floor(seed)), pace: 0, swerved: -9, landing: false, nextRowAt: 42,
 	};
 	layStreet(run);
@@ -78,12 +96,13 @@ export function multiplier(run) {
 }
 
 export function scoreOf(run) {
-	return Math.floor(run.points + run.distance);
+	return Math.floor(run.points + run.ridden);
 }
 
 /** 'left' | 'right' | 'jump' | 'slide'. At the edge of the road, once more to that side throws. A jump or slide pressed a moment early is kept. */
 export function steer(run, move) {
 	if (run.over) return;
+	run.pressed = run.time;
 	if (move === 'left' || move === 'right') {
 		const lane = clamp(run.lane + (move === 'left' ? -1 : 1), -1, 1);
 		if (lane === run.lane) {
@@ -120,6 +139,7 @@ export function stepRun(run, dt) {
 	const cruise = level.speed * (run.stun > 0 ? 0.4 : run.turbo > 0 ? TURBO_SPEED : 1);
 	run.speed += (cruise - run.speed) * Math.min(1, dt * (run.stun > 0 ? 10 : 2.6));
 	run.distance += run.speed * dt;
+	if (isAwake(run)) run.ridden += run.speed * dt;
 
 	const toLane = run.lane * LANE_WIDTH - run.x;
 	run.x += clamp(toLane, -LANE_SPEED * dt, LANE_SPEED * dt);
@@ -140,6 +160,11 @@ function jumpAndSlide(run, dt) {
 	run.wishLeft -= dt;
 	if (run.wishLeft <= 0) run.wish = null;
 	const grounded = run.y <= 0 && run.vy <= 0;
+	if (run.wish === 'jump' && !grounded && (run.vy > 0 || run.y > 0.7) && canLift(run)) takeOff(run);
+	if (run.lift > 0) {
+		fly(run, dt);
+		return;
+	}
 	if (run.wish === 'jump' && grounded) {
 		run.vy = (4 * JUMP_HEIGHT) / JUMP_SECONDS;
 		run.slide = 0;
@@ -151,8 +176,11 @@ function jumpAndSlide(run, dt) {
 			run.wish = null;
 			run.events.push({ type: 'slide' });
 		} else {
-			run.vy = Math.min(run.vy, -16);
-			run.wishLeft = BUFFER_SECONDS;
+			if (run.aloft) dive(run);
+			else {
+				run.vy = Math.min(run.vy, -16);
+				run.wishLeft = BUFFER_SECONDS;
+			}
 		}
 	}
 	run.slide = Math.max(0, run.slide - dt);
@@ -163,8 +191,63 @@ function jumpAndSlide(run, dt) {
 			run.y = 0;
 			run.vy = 0;
 			run.events.push({ type: 'land' });
+			if (run.diving) strike(run);
+			if (run.aloft) run.safe = Math.max(run.safe, 0.7); // a moment to find a free lane
+			run.aloft = run.diving = false;
 		}
 	}
+}
+
+/** Whether the owls he fed can carry him now. */
+export function canLift(run) {
+	return run.crew === CREW && !run.aloft && run.turbo <= 0 && run.stun <= 0 && run.time < RUN_SECONDS - LIFT_SECONDS - 0.8;
+}
+
+/** The owls take him by the bag and up over the whole street, along a line of boxes only they know of. */
+function takeOff(run) {
+	run.wish = null;
+	run.crew = 0;
+	run.lift = LIFT_SECONDS;
+	run.aloft = true;
+	run.lifts += 1;
+	run.slide = 0;
+	let lane = run.lane;
+	for (let i = 0; i < SKY_BOXES.many; i++) {
+		if (i % 2) lane = lane ? 0 : hash(run.rows, i + run.lifts) < 0.5 ? -1 : 1;
+		run.things.push({ kind: 'box', sky: true, lane, at: run.distance + run.speed * (SKY_BOXES.first + SKY_BOXES.every * i), y: LIFT_HEIGHT + 0.8 });
+	}
+	run.events.push({ type: 'lift' });
+}
+
+function fly(run, dt) {
+	run.lift -= dt;
+	run.vy = 0;
+	run.y += (LIFT_HEIGHT - run.y) * Math.min(1, dt * 7);
+	if (run.wish === 'slide') dive(run);
+	else if (run.lift <= 0) run.events.push({ type: 'letGo' });
+	run.lift = Math.max(0, run.lift);
+}
+
+function dive(run) {
+	run.wish = null;
+	run.lift = 0;
+	if (run.diving) return;
+	run.diving = true;
+	run.dives += 1;
+	run.vy = -DIVE_SPEED;
+	run.events.push({ type: 'dive' });
+}
+
+/** He comes down like a hammer: what stands close ahead, in any lane, flies. */
+function strike(run) {
+	run.chain = 0;
+	for (const thing of run.things) {
+		const ahead = thing.at - run.distance;
+		if (thing.length === undefined || thing.done || ahead + thing.length < -0.5 || ahead > run.speed * DIVE_REACH) continue;
+		smash(run, thing);
+	}
+	run.events.push({ type: 'strike', many: run.chain });
+	run.chain = 0;
 }
 
 function meetThings(run) {
@@ -190,6 +273,8 @@ export const bars = (thing, lane) => !!thing.wide || thing.lane === lane || thin
 export const nearestLane = ({ lane, span = lane }, to) => (Math.abs(span - to) < Math.abs(lane - to) ? span : lane);
 const besideOf = (run, { lane, span = lane }) => Math.max(0, Math.abs(run.x - ((lane + span) / 2) * LANE_WIDTH) - (Math.abs(lane - span) / 2) * LANE_WIDTH);
 
+const isAwake = (run) => (run.time - run.pressed < AWAKE_SECONDS ? 1 : 0);
+
 /** A full bag still pays: each spare box more than the last. A rush order pays most. */
 function catchBox(run, box, ahead, beside) {
 	// In a turbo every box on the street flies to him.
@@ -199,10 +284,10 @@ function catchBox(run, box, ahead, beside) {
 		if (run.boxes === MAX_BOXES) run.spare += 1;
 		else run.boxes += 1;
 		if (box.rush) run.rushes += 1;
-		const points = (box.rush ? POINTS.rush : POINTS.box + SPARE_BONUS * Math.min(run.spare, 5)) * multiplier(run);
+		const points = (box.rush ? POINTS.rush : box.sky ? POINTS.sky : POINTS.box + SPARE_BONUS * Math.min(run.spare, 5)) * multiplier(run) * isAwake(run);
 		run.points += points;
-		run.events.push({ type: 'catch', boxes: run.boxes, points, rush: !!box.rush, spare: run.spare });
-		if (box.rush && run.turbo <= 0 && ++run.charge === TURBO_CHARGE) {
+		run.events.push({ type: 'catch', boxes: run.boxes, points, rush: !!box.rush, sky: !!box.sky, spare: run.spare });
+		if (box.rush && run.turbo <= 0 && isAwake(run) && ++run.charge === TURBO_CHARGE) {
 			run.turbo = TURBO_SECONDS;
 			run.charge = run.chain = 0;
 			run.events.push({ type: 'turbo' });
@@ -251,7 +336,7 @@ function passWindow(run, window, ahead) {
 	if (run.turbo > 0 && run.boxes > 0 && ahead < run.speed * AIM) fling(run, window, null, false);
 	else if (ahead <= 0) {
 		window.done = true;
-		if (run.boxes === 0 || run.combo === 0) return;
+		if (run.boxes === 0 || run.combo === 0 || run.aloft) return; // from up there he cannot see them all
 		run.combo = Math.min(run.combo, MAX_COMBO) - 1;
 		run.events.push({ type: 'missed', side: window.side });
 	}
@@ -270,6 +355,11 @@ function land(run, dt) {
 		run.points += points;
 		run.fed += 1;
 		if (perfect) run.perfects += 1;
+		if (off !== null) {
+			// By his own throw, not by a turbo's: she comes along.
+			run.handFed = true;
+			if (!run.aloft && run.crew < CREW && ++run.crew === CREW) run.events.push({ type: 'crew' });
+		}
 		run.combo += 1;
 		run.bestCombo = Math.max(run.bestCombo, run.combo);
 		window.fed = run.time;
@@ -280,7 +370,7 @@ function land(run, dt) {
 function takeRamp(run, ramp, ahead, beside) {
 	if (ahead > 0) return;
 	ramp.done = true;
-	if (beside > 1.15 || run.y > 0.6) return;
+	if (beside > 1.15 || run.y > 0.6 || run.aloft) return;
 	run.vy = LAUNCH;
 	run.slide = 0;
 	run.events.push({ type: 'jump', ramp: true });
@@ -296,37 +386,48 @@ function hitHazard(run, hazard, ahead, beside) {
 		return;
 	}
 	if (ahead > 0.3 || (beside > 1.25 && !hazard.wide)) return;
-	if (run.safe > 0) {
+	if (run.safe > 0) hazard.ghost = true; // he is in it already, so it cannot hurt him a moment later either
+	if (run.safe > 0 || run.aloft || hazard.ghost) {
 		if (hazard.series) hazard.series.broken = true;
 		return;
 	}
 	if (hazard.way === 'jump' && run.y > 0.7) return;
 	if (hazard.way === 'slide' && run.slide > 0) return;
+	if (run.turbo > 0) {
+		smash(run, hazard);
+		return;
+	}
 	hazard.done = true;
 	hazard.smashed = run.time;
 	if (hazard.series) hazard.series.broken = true;
-	if (run.turbo <= 0 && run.time > RUN_SECONDS - CLEAR_SECONDS) return; // nobody falls on the finish line: he bursts through
-	if (run.turbo > 0) {
-		run.smashes += 1;
-		run.chain += 1;
-		const points = POINTS.smash * run.chain * multiplier(run);
-		run.points += points;
-		run.events.push({ type: 'smash', points, chain: run.chain });
-		return;
-	}
+	if (run.time > RUN_SECONDS - CLEAR_SECONDS) return; // nobody falls on the finish line: he bursts through
 	run.events.push({ type: 'crash', boxes: run.boxes });
 	run.boxes = run.spare = 0;
 	halveCombo(run);
+	run.crew = Math.floor(run.crew / 2); // the others have had a fright
 	run.crashes += 1;
+	run.bumps.push(hazard.kind); // for the last screen: who stopped him
 	run.stun = 0.55;
 	run.safe = 1.3;
+}
+
+/** Out of the way, and worth more than the last. */
+function smash(run, hazard) {
+	hazard.done = true;
+	hazard.smashed = run.time;
+	if (hazard.series) hazard.series.broken = true;
+	run.smashes += 1;
+	run.chain += 1;
+	const points = POINTS.smash * run.chain * multiplier(run);
+	run.points += points;
+	run.events.push({ type: 'smash', points, chain: run.chain });
 }
 
 /** Every move of a series made, and nothing touched: that pays by its length. */
 function finishSeries(run, { ways, broken, stood }) {
 	// Who stood in the open lane anyway has made one move less.
 	const many = ways.length - stood;
-	if (broken || many < 2) return;
+	if (broken || many < 2 || !isAwake(run)) return;
 	const points = POINTS.move * many * multiplier(run);
 	run.points += points;
 	run.events.push({ type: 'moves', points, many });
@@ -369,7 +470,7 @@ function canSmash(run, thing) {
 
 /** Leaving a lane just before its hazard arrives is a close call. */
 function dare(run, lane, next) {
-	if (run.safe > 0 || run.turbo > 0) return;
+	if (run.safe > 0 || run.turbo > 0 || run.aloft) return;
 	for (const thing of run.things) {
 		if (thing.done || thing.length === undefined || thing.wide || (thing.series && thing.way) || !bars(thing, lane) || bars(thing, next) || besideOf(run, thing) > 1.25) continue;
 		const left = (thing.at - run.distance) / run.speed;
@@ -377,9 +478,44 @@ function dare(run, lane, next) {
 	}
 }
 
+/**
+ * The hazard bearing down on him that only a change of lane clears, once it is near: the seconds left, and where to go.
+ * lanes: how many he must cross, with their side as sign. The last moment pays, but only one lane can be crossed in it:
+ * with two to go, or a jump or slide waiting in the next lane (then), there are no points to wait for, and now, the time to go, comes sooner.
+ */
+export function dangerAhead(run) {
+	if (run.turbo > 0 || run.aloft) return undefined;
+	// While nothing can hurt him, he is warned of what comes after that.
+	const from = run.distance + Math.max(0, run.safe) * run.speed;
+	const next = run.things.find((thing) => !thing.done && thing.length !== undefined && bars(thing, run.lane) && thing.at > from);
+	if (!next || next.way) return undefined;
+	const left = (next.at - run.distance) / run.speed;
+	if (left > DANGER_SECONDS) return undefined;
+	// The blue box that starts a turbo stands before it: he may smash this one.
+	const catches = (box) => {
+		const t = (box.at - run.distance) / run.speed;
+		const high = Math.max(0, run.y + run.vy * t - (GRAVITY * t * t) / 2);
+		return box.lane === run.lane && t > 0 && box.at < next.at && besideOf(run, box) < 1.15 && Math.abs(box.y - (high + 0.8)) < 1.5;
+	};
+	if (run.charge === TURBO_CHARGE - 1 && isAwake(run) && run.things.some((thing) => thing.rush && !thing.taken && !thing.done && catches(thing))) return undefined;
+	const roads = [-1, 0, 1].filter((lane) => lane !== run.lane).map((lane) => {
+		const there = run.things.filter((thing) => !thing.done && thing.length !== undefined && bars(thing, lane) && thing.at + thing.length > run.distance - 0.3);
+		// What is past him in time leaves room to slip in behind it, but not yet.
+		const past = (thing) => thing.at + thing.length < next.at - run.speed * SLIP_SECONDS;
+		const met = there.find((thing) => !past(thing));
+		const free = (met?.at ?? Infinity) - next.at;
+		return { lanes: lane - run.lane, free, then: free > 0.1 ? undefined : met.way, shut: there.some(past) };
+	}).filter(({ lanes, free, then }) => free > 0.1 || (then && Math.abs(lanes) === 1));
+	if (!roads.length) return undefined;
+	const { lanes, then, shut } = roads.sort((a, b) => !!a.then - !!b.then || a.shut - b.shut || Math.abs(a.lanes) - Math.abs(b.lanes) || b.free - a.free)[0];
+	const pays = Math.abs(lanes) === 1 && !then;
+	return { thing: next, left, now: !shut && left < (pays ? DARE_SECONDS + REACT_SECONDS / 4 : FAR_DODGE_SECONDS), lanes, then, points: pays ? POINTS.close * multiplier(run) : 0 };
+}
+
 function closeCall(run, hazard) {
 	const points = POINTS.close * multiplier(run);
 	run.points += points;
+	run.closeCalls += 1;
 	run.events.push({ type: 'close', points, side: Math.sign(hazard.lane * LANE_WIDTH - run.x) || 1 });
 }
 

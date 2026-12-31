@@ -110,3 +110,109 @@ export function drawSign(ctx, text, x, y, size, options = {}) {
 		}
 	});
 }
+
+// The outline also drives the bent tubes on the shop signs.
+const badge = 'M0.3 2.5L0.4 0.2L2 1.25L4 1.25L5.6 0.2L5.7 2.5L5 4.65L3 5.85L1 4.65L0.3 2.5M1.45 2.7L2.25 2.95M4.55 2.7L3.75 2.95M2.53 4L3.47 4L3 4.45L2.53 4';
+let emblem;
+
+export function drawMark(ctx, x, y, size, color = '#37e6ff') {
+	emblem ??= new Path2D(badge);
+	ctx.save();
+	ctx.translate(x, y);
+	ctx.scale(size / 6, size / 6);
+	ctx.translate(-3, -3);
+	ctx.lineJoin = 'round';
+	ctx.lineCap = 'round';
+	ctx.lineWidth = 0.58;
+	ctx.strokeStyle = color;
+	ctx.stroke(emblem);
+	ctx.restore();
+}
+
+// The top rail has a delivery arrow between words. The lower rail wraps around the courier.
+const nameplate = [
+	'M0 90V0H23L55 46V0H79V90H56L24 45V90Z',
+	'M86 90V17L103 0H161L151 21H111V35H150L141 54H111V69H161L151 90Z',
+	'M163 73V18L181 0H229L245 16V72L227 90H180ZM189 26V64L194 69H214L219 64V21H194Z',
+	'M252 90V0H275L307 46V0H331V90H308L276 45V90Z',
+	'M376 90V0H440L457 17V49L440 66H402V80L392 90ZM402 21V45H425L431 39V21Z',
+	'M464 0H490V63L496 69H520V0H546V73L529 90H481L464 73Z',
+	'M553 90V0H617L634 17V49L617 66H579V80L569 90ZM579 21V45H602L608 39V21Z',
+].join('');
+const dash = [
+	'M-10 269V154L14 137H-24L-7 107H122L156 141V236L123 269ZM35 147V229H100L111 218V157L101 147Z',
+	'M163 269V148L204 107H310V269H264V221H209V253L193 269ZM209 164V185H264V146H227Z',
+	'M319 269L335 230H426V208H349L319 178V137L349 107H476L458 146H365V168H441L472 199V239L442 269Z',
+	'M481 269V107H527V168H590V107H636V253L620 269H590V208H527V269Z',
+].join('');
+
+function printLogo() {
+	const sheet = document.createElement('canvas');
+	sheet.width = 1400;
+	sheet.height = 650;
+	const pen = sheet.getContext('2d');
+	pen.scale(2, 2);
+	pen.transform(1, 0, -0.15, 1, 58, 15);
+	pen.lineJoin = 'round';
+	const ink = (d, color) => {
+		pen.fillStyle = color;
+		pen.fill(new Path2D(d), 'evenodd');
+	};
+	const top = new Path2D(nameplate);
+	const base = new Path2D(dash);
+	const rail = (path, y, h, tint, side) => {
+		const enamel = pen.createLinearGradient(0, y, 0, y + h);
+		for (const [at, color] of [[0, '#fff'], [0.39, '#fff'], [0.4, side], [1, tint]]) enamel.addColorStop(at, color);
+		for (const [x, dy, width, color] of [[3, 8, 14, tint], [1, 5, 16, '#190835'], [-3, 0, 4, '#ff4fd8'], [4, 1, 4, '#37e6ff']]) {
+			pen.save();
+			pen.translate(x, dy);
+			pen.strokeStyle = color;
+			pen.lineWidth = width;
+			pen.stroke(path);
+			pen.restore();
+		}
+		pen.fillStyle = enamel;
+		pen.fill(path, 'evenodd');
+	};
+	rail(top, 0, 90, '#37e6ff', '#affbff');
+	rail(base, 107, 162, '#ff4fd8', '#ffb4ed');
+	ink('M338 21L369 45L338 69L348 45Z', '#ff4fd8');
+	ink('M-20 166H16L-21 173ZM-12 184H6L-14 189ZM435 216H464L430 222Z', '#170834');
+	ink('M-23 151H22L-20 158ZM17 296H432L390 307H-3ZM446 296H470L452 307H428Z', '#37e6ff');
+	ink('M480 296H634L612 307H459Z', '#ff4fd8');
+	ink('M35 147V229H100L111 218V157L101 147Z', '#190835');
+	drawMark(pen, 73, 188, 61, '#37e6ff');
+	return sheet;
+}
+
+let logo, compact;
+function thumbnail(sheet) {
+	const small = document.createElement('canvas');
+	small.width = 350;
+	small.height = 163;
+	const half = document.createElement('canvas');
+	half.width = 700;
+	half.height = 325;
+	half.getContext('2d').drawImage(sheet, 0, 0, 700, 325);
+	small.getContext('2d').drawImage(half, 0, 0, 350, 163);
+	return small;
+}
+
+export function drawLogo(ctx, time = 0, align = 'left') {
+	logo ??= printLogo();
+	const x = align === 'center' ? -350 : 0;
+	ctx.save();
+	ctx.imageSmoothingEnabled = true;
+	ctx.imageSmoothingQuality = 'high';
+	const matrix = ctx.getTransform();
+	const tiny = Math.hypot(matrix.a, matrix.b) <= 0.5;
+	if (tiny) compact ??= thumbnail(logo);
+	ctx.drawImage(tiny ? compact : logo, x, 0, 700, 325);
+	const phase = time % 4.6;
+	if (phase > 4.5) {
+		const slip = 6 * Math.sin((phase - 4.5) * Math.PI * 10);
+		ctx.drawImage(logo, 20, 124, 1360, 12, x + 10 + slip, 62, 680, 6);
+		ctx.drawImage(logo, 20, 452, 1360, 18, x + 10 - slip, 226, 680, 9);
+	}
+	ctx.restore();
+}

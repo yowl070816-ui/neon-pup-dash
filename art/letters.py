@@ -51,7 +51,7 @@ SHARP = {char: [np.array([[float(v) for v in pair.split(',')] for pair in line.s
 # Lamps: seven rows of five.
 LAMPS = {char: [int(rows[i:i + 2], 16) for i in range(0, 14, 2)] for char, rows in {
     'A': '0E11111F111111', 'C': '0E11101010110E', 'D': '1E11111111111E', 'E': '1F10101E10101F', 'G': '0E11101711110E', 'H': '1111111F111111', 'I': '0E04040404040E', 'K': '11121418141211', 'L': '1010101010101F', 'M': '111B1515111111',
-    'N': '11191513111111', 'O': '0E11111111110E', 'P': '1E11111E101010', 'R': '1E11111E141211', 'S': '0F10100E01011E', 'T': '1F040404040404', 'W': '11111115151B11', 'Y': '11110A04040404', '+': '0004041F040400', '2': '0E11010204081F', '4': '02060A121F0202', ' ': '00000000000000'}.items()}
+    'N': '11191513111111', 'O': '0E11111111110E', 'P': '1E11111E101010', 'R': '1E11111E141211', 'S': '0F10100E01011E', 'T': '1F040404040404', 'W': '11111115151B11', 'X': '11110A040A1111', 'Y': '11110A04040404', '+': '0004041F040400', '2': '0E11010204081F', '4': '02060A121F0202', ' ': '00000000000000'}.items()}
 
 # Which bars of a digital figure are lit: top, two right, bottom, two left, middle.
 BARS = {'0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', 'H': 'fegbc'}
@@ -190,17 +190,68 @@ def leaning(pieces, lean):
     return [shear(np.asarray(p, float), lean) for p in pieces]
 
 
-def blade(char, pen=block(0.66, 0.44, 0.20), cut=True):
-    """The city's own face: slanted ends, open corners, one clean slash through every letter."""
-    lines = SHARP.get(char, BONES.get(char))
-    pieces = [piece for line in lines for piece in drag(line, pen)]
-    return Shape(pieces, [band(3.72, 3.94, 0.10)] if cut and char.isalpha() else []), width_of(lines)
+# The courier badge shares its six-unit grid with drawMark.
+MARK = [[[0.3,2.5],[0.4,0.2],[2,1.25],[4,1.25],[5.6,0.2],[5.7,2.5],[5,4.65],[3,5.85],[1,4.65],[0.3,2.5]],[[1.45,2.7],[2.25,2.95]],[[4.55,2.7],[3.75,2.95]],[[2.53,4],[3.47,4],[3,4.45],[2.53,4]]]
+
+
+# Each pair is x,y on a four by six grid. Spaces lift the pen.
+ROUTE = {
+    'A': '060210304246 0343', 'B': '00063645443303 0030414233',
+    'C': '401001051646', 'D': '06002042442606', 'E': '4010010646 0333',
+    'F': '40100106 0333', 'G': '401001051636454323', 'H': '0006 4046 0343',
+    'I': '0020 1016 0626', 'J': '20404536160504', 'K': '0006 4003 1346',
+    'L': '00051646', 'M': '0600234046', 'N': '06004640',
+    'O': '103041453616050110', 'P': '06003041423303', 'Q': '103041453616050110 2446',
+    'R': '06003041423303 2346', 'S': '40100102133344453606', 'T': '0040 2026',
+    'U': '000516364540', 'V': '0003264340', 'W': '00041623364440', 'X': '0046 0640',
+    'Y': '0001234140 2326', 'Z': '004041051646',
+    '0': '100105163645413010', '1': '022026 0646', '2': '00304142040646',
+    '3': '003041423344453606 1333', '4': '300444 4046', '5': '4000033344453606',
+    '6': '40100105163645443303', '7': '0040412316', '8': '130201103041423344453616050413 1333',
+    '9': '430301103041453606', 'x': '0246 0642',
+}
+
+
+def terminal(char, heavy):
+    if char in ROUTE:
+        lines = [np.array(list(map(int, run)), float).reshape(-1, 2) for run in ROUTE[char].split()]
+        if char == '0':
+            lines.append(np.array([[2, 2.8], [2, 3.2]]))
+        if char == 'I':
+            lines = [line * [0.65, 1] for line in lines]
+        if char in 'MW':
+            lines = [line * [1.22, 1] for line in lines]
+    else:
+        lines = BONES[char]
+    if char.isdigit():
+        lines = [line * [.96, 1] for line in lines]
+    nib = np.array([(-.46, -.22), (-.23, -.43), (.46, -.43), (.46, .22), (.23, .43), (-.46, .43)])
+    if heavy:
+        nib = np.array([(-.71, -.12), (-.23, -.56), (.71, -.56), (.71, .12), (.23, .56), (-.71, .56)])
+    pieces = [piece for line in lines for piece in drag(line, nib)]
+    # A shallow speed notch leaves the upright connected.
+    cuts = [np.array([(-1, 4.24), (.26, 4.24), (-.23, 4.69), (-1, 4.69)])] if heavy and char.isalnum() else []
+    return Shape(pieces, cuts), width_of(lines)
+
+
+def blade(char):
+    return terminal(char, True)
 
 
 def tech(char):
-    """Small print: thin, square, corners clipped."""
-    lines = SHARP.get(char, BONES.get(char))
-    return Shape([piece for line in lines for piece in drag(line, block(0.42, 0.40, 0.07))]), width_of(lines)
+    return terminal(char, False)
+
+
+def dial(char):
+    """Bevelled segments with a long leading edge for the countdown."""
+    pieces = []
+    for name in BARS[char]:
+        x, y, u, v = BAR_AT[name]
+        a, b = np.array([x, y]), np.array([u, v])
+        d = (b - a) / np.linalg.norm(b - a)
+        n = np.array([-d[1], d[0]]) * .55
+        pieces.append([a + .13*d, a + .7*d + n, b - .94*d + n, b - .13*d, b - .7*d - n, a + .94*d - n])
+    return Shape(leaning(pieces, .11)), 4.0
 
 
 def rush(char):
@@ -267,6 +318,37 @@ def torn(char):
     return [(Shape(pieces, [band(-9, a), band(b, 15)]), shift) for a, b, shift in ((-2, 1.75, 0.0), (1.9, 3.5, 0.62), (3.65, 9, -0.22))]
 
 
+def strands(char, count=3, apart=0.46):
+    """The letter as noodles: every stroke is a few soft tubes side by side."""
+    out = []
+    for line in BONES[char]:
+        line = soft(line, 1.2)
+        way = np.gradient(line, axis=0) if len(line) > 2 else np.repeat(line[1:] - line[:1], 2, axis=0)
+        across = np.stack([-way[:, 1], way[:, 0]], axis=1) / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-6)
+        out += [line + across * apart * (k - (count - 1) / 2) for k in range(count)]
+    return out
+
+
+def noodle(char):
+    return Shape([piece for line in strands(char) for piece in drag(line, ball(0.17, 8))]), width_of(BONES[char])
+
+
+def corp(char):
+    """A company that owns every corner shop: heavy, square, with one slit. A small e is an E with a bite taken out."""
+    bones = BONES[char.upper()]
+    w = width_of(bones)
+    cuts = [] if char in 'NI' else [np.array([(-2, 4.3), (0.9, 4.3), (0.9, 4.62), (-2, 4.62)])]
+    if char == 'e':
+        cuts = [ball(r) + at for r, *at in ((0.95, w + 0.6, 0.1), (0.75, w - 0.5, -0.7), (0.7, w + 0.8, 1.2))]
+    return Shape([piece for line in bones for piece in drag(line, block(0.80, 0.62))], cuts), w
+
+
+def inline(char):
+    """Playbill letters: fat, with a bright line running inside every stroke."""
+    lines = BONES[char]
+    return Shape([piece for line in lines for piece in drag(line, block(0.88, 0.76))], [piece for line in lines for piece in drag(line, block(0.15, 0.15))]), width_of(lines)
+
+
 def brush(char, pen=None):
     """Characters written with a flat brush: strokes start wide and leave thin; uprights keep their weight."""
     pieces = []
@@ -291,8 +373,8 @@ def digital(char, lit=True):
     return (Shape(leaning(pieces, 0.10)) if pieces else None), 4.0
 
 
-FACES = {'blade': blade, 'tech': tech, 'rush': rush, 'sunset': sunset, 'stencil': stencil, 'balloon': balloon, 'deco': deco, 'slab': slab, 'brush': brush, 'digital': digital}
-GAPS = {'blade': 2.0, 'tech': 1.9, 'rush': 2.2, 'sunset': 2.1, 'stencil': 2.2, 'balloon': 2.3, 'deco': 1.7, 'slab': 2.1, 'brush': 1.4, 'digital': 1.9}
+FACES = {'blade': blade, 'tech': tech, 'rush': rush, 'sunset': sunset, 'stencil': stencil, 'balloon': balloon, 'deco': deco, 'slab': slab, 'brush': brush, 'digital': digital, 'noodle': noodle, 'corp': corp, 'inline': inline}
+GAPS = {'blade': 2.0, 'tech': 1.9, 'rush': 2.2, 'sunset': 2.1, 'stencil': 2.2, 'balloon': 2.3, 'deco': 1.7, 'slab': 2.1, 'brush': 1.4, 'digital': 1.9, 'noodle': 2.0, 'corp': 2.9, 'inline': 2.3}
 _made = {}
 
 
@@ -342,14 +424,19 @@ def path(shape):
 
 
 GAME_FACES = {
-    'tech': "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?'.,:-+x/↑↓←→", 'blade': "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?+,x-:'", 'digital': '0123456789',
+    'tech': "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?'.,:-+x/↑↓←→", 'blade': "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?+,.x-:'←→", 'digital': '0123456789',
 }
+
+
+def hud_letter(face, c):
+    shape, width = dial(c) if face == "digital" else letter(face, c)
+    return [round(width, 2), path(shape)]
 
 
 def main():
     import studio
     pack = studio.Pack()
-    pack.info['faces'] = {face: {'gap': GAPS[face], 'letters': {c: [round(letter(face, c)[1], 2), path(letter(face, c)[0])] for c in chars}} for face, chars in GAME_FACES.items()}
+    pack.info['faces'] = {face: {'gap': GAPS[face], 'letters': {c: hud_letter(face, c) for c in chars}} for face, chars in GAME_FACES.items()}
     pack.add('none', np.zeros(4, np.float32), 1)
     pack.save(os.path.join(studio.GAME_ART, 'letters.bin'))
     specimen()
