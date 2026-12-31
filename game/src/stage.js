@@ -8,6 +8,9 @@ import * as glsl from './shaders.js';
 
 const KEY_FROM = unit([-0.42, -0.62, 0.86]);
 const BOX_SIZE = 0.46;
+/** So many pixels the street is drawn with, whatever the window: more than a small one shows, for cleaner edges, and fewer than a huge one. */
+const PIXELS = 3.7e6;
+const PHONE_PIXELS = 1.6e6;
 /** Seconds a snack takes from the road over his head into the bag. */
 const FLIGHT = 0.3;
 
@@ -21,7 +24,7 @@ export async function createStage(canvas, onProgress = () => {}) {
 	const programs = {};
 	for (const [name, vertex, fragment] of [
 		['thing', 'THING', 'THING'], ['thingShadow', 'THING', 'DARK'], ['pup', 'PUP', 'PUP'], ['pupShadow', 'PUP', 'DARK'], ['pool', 'POOL', 'POOL'], ['road', 'ROAD', 'ROAD'],
-		['holo', 'THING', 'HOLO'], ['sky', 'FULL', 'SKY'], ['tower', 'TOWER', 'TOWER'], ['sprite', 'SPRITE', 'SPRITE'], ['shrink', 'FULL', 'SHRINK'], ['grow', 'FULL', 'GROW'], ['lens', 'FULL', 'LENS'],
+		['holo', 'THING', 'HOLO'], ['sky', 'FULL', 'SKY'], ['tower', 'TOWER', 'TOWER'], ['sprite', 'SPRITE', 'SPRITE'], ['shrink', 'FULL', 'SHRINK'], ['grow', 'FULL', 'GROW'], ['lens', 'FULL', 'LENS'], ['smooth', 'FULL', 'SMOOTH'], ['show', 'FULL', 'SHOW'],
 	]) programs[name] = makeProgram(gl, name, glsl.UNIFORMS, glsl[vertex + '_VERTEX'], glsl[fragment + '_FRAGMENT']);
 
 	let loaded = 0;
@@ -38,7 +41,7 @@ export async function createStage(canvas, onProgress = () => {}) {
 	const arrays = (name) => fetchOne(loadArrays(`art/${name}.bin`));
 	const flat = { srgb: false };
 	const [pup, moves, props, propsColor, propsLight, stalls, stallsColor, stallsLight, skin, surface, relief, roadColor, roadRelief, ...shopParts] = await Promise.all([
-		arrays('pup'), arrays('moves'), arrays('props'), picture('props'), picture('props-light', flat), arrays('stalls'), picture('stalls'), picture('stalls-light', flat),
+		arrays('pup'), arrays('moves'), arrays('props'), picture('props', small ? {} : { largest: 4096 }), picture('props-light', flat), arrays('stalls'), picture('stalls'), picture('stalls-light', flat),
 		picture('pup-skin'), picture('pup-surface', flat), picture('pup-relief', flat),
 		picture('road', { repeat: true }), picture('road-relief', { srgb: false, repeat: true }),
 		...Array.from({ length: SHOP_KINDS }, (_, i) => [arrays(`shop${i}`), picture(`shop${i}`), picture(`shop${i}-light`, flat), picture(`shop${i}-pool`, flat)]).flat(),
@@ -61,7 +64,7 @@ export async function createStage(canvas, onProgress = () => {}) {
 	const move = createPupMoves(pup.info, moves);
 	const street = createStreet();
 	const sprites = new Instances(256);
-	const shadow = makeTarget(gl, 1024, 2048, { format: 'depth' });
+	const shadow = makeTarget(gl, small ? 1024 : 2048, small ? 2048 : 4096, { format: 'depth' });
 	const streetLight = makeTarget(gl, 128, 1024, { mips: true });
 	const snacks = Array.from({ length: 5 }, () => ({ from: null, age: 0, off: [0, 0, 0], speed: [0, 0, 0], was: null }));
 	let size = null;
@@ -69,11 +72,13 @@ export async function createStage(canvas, onProgress = () => {}) {
 	function fit(width, height, quality) {
 		const key = `${width}x${height}@${quality}`;
 		if (size?.key === key) return;
-		if (size) for (const target of [size.scene, size.clean, size.mirror, ...size.halves]) dropTarget(gl, target);
-		const w = Math.max(2, Math.round(width * quality));
-		const h = Math.max(2, Math.round(height * quality));
+		if (size) for (const target of [size.scene, size.clean, size.mirror, size.lens, size.smooth, ...size.halves]) dropTarget(gl, target);
+		let larger = Math.min(small ? 1 : 1.5, Math.sqrt((small ? PHONE_PIXELS : PIXELS) / (width * height)));
+		if (Math.abs(larger - 1) < 0.03) larger = 1; // almost the same would only blur it
+		const [w, h] = [width, height].map((side) => Math.max(2, Math.round(side * quality * larger)));
+		const [mirrorW, mirrorH] = [width, height].map((side) => Math.max(1, Math.round((side * quality * Math.min(1, larger)) / 2)));
 		const samples = Math.min(quality < 0.7 ? 2 : 4, gl.getParameter(gl.MAX_SAMPLES));
-		size = { key, w, h, scene: makeTarget(gl, w, h, { samples, depth: true }), clean: makeTarget(gl, w, h), mirror: makeTarget(gl, w >> 1, h >> 1, { mips: true, depth: true }), halves: [] };
+		size = { key, w, h, scene: makeTarget(gl, w, h, { samples, depth: true }), clean: makeTarget(gl, w, h), mirror: makeTarget(gl, mirrorW, mirrorH, { mips: true, depth: true }), lens: makeTarget(gl, w, h, { format: 'screen' }), smooth: makeTarget(gl, w, h, { format: 'screen' }), halves: [] };
 		for (let i = 1; i <= 6; i++) size.halves.push(makeTarget(gl, Math.max(2, w >> i), Math.max(2, h >> i)));
 	}
 
@@ -304,12 +309,17 @@ export async function createStage(canvas, onProgress = () => {}) {
 			};
 			const [feet, head] = [0, 1.9].map((up) => onScreen(plus(boardAt, [0, 0, up])));
 			const tall = scene.playing ? Math.abs(head[1] - feet[1]) : 0.001;
-			drawInto(gl, null);
+			drawInto(gl, size.lens);
 			full(programs.lens, {
 				uKeep: [(feet[0] + head[0]) / 2, (feet[1] + head[1]) / 2, tall * 0.5 * height / width, tall * 0.62],
 				uPicture: size.clean.texture, uBloom: halves[0].texture, uCenter: scene.focus, uRush: scene.rush, uTime: time % 10, uBright: scene.bright,
 				uTint: scene.flash, uAspect: width / height,
 			});
+			const uTexel = [1 / size.w, 1 / size.h];
+			drawInto(gl, size.smooth);
+			full(programs.smooth, { uPicture: size.lens.texture, uTexel });
+			drawInto(gl, null);
+			full(programs.show, { uPicture: size.smooth.texture, uTexel, uPixel: [1 / width, 1 / height], uTime: time % 10 });
 		},
 	};
 }

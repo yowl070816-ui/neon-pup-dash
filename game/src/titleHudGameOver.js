@@ -83,13 +83,13 @@ function bestBadge(ctx, x, y, text, baseSize, align) {
 	ctx.save();
 	// Offset pink ghost outline gives the personal-best tag a crisp corporate sticker look.
 	ctx.strokeStyle = 'rgba(255,79,216,0.45)';
-	ctx.lineWidth = 1.5;
-	poly(ctx, [[left + 11, top + 3], [left + w + 3, top + 3], [left + w + 3, top + h - 6], [left + w - 5, top + h + 3], [left + 3, top + h + 3], [left + 3, top + 11]]);
+	ctx.lineWidth = snapWidth(ctx, 1.5);
+	poly(ctx, [[left + 11, top + 3], [left + w + 3, top + 3], [left + w + 3, top + h - 6], [left + w - 5, top + h + 3], [left + 3, top + h + 3], [left + 3, top + 11]], ctx.lineWidth);
 	ctx.stroke();
 	ctx.fillStyle = PLATE;
 	ctx.strokeStyle = SNACK;
-	ctx.lineWidth = 2;
-	poly(ctx, [[left + 8, top], [left + w, top], [left + w, top + h - 8], [left + w - 8, top + h], [left, top + h], [left, top + 8]]);
+	ctx.lineWidth = snapWidth(ctx, 2);
+	poly(ctx, [[left + 8, top], [left + w, top], [left + w, top + h - 8], [left + w - 8, top + h], [left, top + h], [left, top + 8]], ctx.lineWidth);
 	ctx.fill();
 	ctx.stroke();
 	slant(ctx, left + 7, top + 5, 5, h - 10, SNACK);
@@ -210,26 +210,26 @@ function scoreModule(ctx, x, y, w, h, k, wide, run, feel) {
 	ctx.save();
 	// Offset dual-tone magenta hairline behind the dark terminal backing.
 	ctx.strokeStyle = hot ? 'rgba(255,79,216,0.58)' : 'rgba(255,79,216,0.28)';
-	ctx.lineWidth = 1.6;
-	poly(ctx, pts.map(([px, py]) => [px + 3 * k, py + 3 * k]));
+	ctx.lineWidth = snapWidth(ctx, 1.6);
+	poly(ctx, pts.map(([px, py]) => [px + 3 * k, py + 3 * k]), ctx.lineWidth);
 	ctx.stroke();
 
 	ctx.fillStyle = PLATE;
-	poly(ctx, pts);
-	ctx.fill();
 	ctx.strokeStyle = edge;
-	ctx.lineWidth = 2.2;
+	ctx.lineWidth = snapWidth(ctx, 2.2);
+	poly(ctx, pts, ctx.lineWidth);
+	ctx.fill();
 	ctx.stroke();
 
 	// Left docking spine and subtle top-right micro-barcode.
 	ctx.fillStyle = hot ? CYAN : PINK;
-	ctx.fillRect(x, y + 6 * k, 5 * k, h - 12 * k);
+	fillSnapRect(ctx, x, y + 6 * k, 5 * k, h - 12 * k);
 	barcode(ctx, x + w - 42 * k, y + 14 * k, 28 * k, 12 * k, MUTED);
 
 	drawText(ctx, 'SCORE', x + 18 * k, y + 14 * k, 18 * k, { color: hot ? CYAN : QUIET });
 	// Faint ledger rule under the header.
 	ctx.fillStyle = 'rgba(55,230,255,0.24)';
-	ctx.fillRect(x + 18 * k, y + 38 * k, w - 34 * k, Math.max(1, 1.5 * k));
+	fillSnapRect(ctx, x + 18 * k, y + 38 * k, w - 34 * k, Math.max(1, 1.5 * k));
 
 	const scoreText = grouped(scoreOf(run));
 	const pop = 1 + feel.scorePop * 0.1;
@@ -254,43 +254,33 @@ function clockCore(ctx, x, y, w, h, k, left, run) {
 	ctx.save();
 	// Offset dual-tone bottom rim accentuates the central chronometer silhouette.
 	ctx.strokeStyle = urgent ? 'rgba(255,79,216,0.55)' : 'rgba(255,79,216,0.34)';
-	ctx.lineWidth = 1.8;
-	ctx.beginPath();
-	ctx.moveTo(x + cBot + 4 * k, y + h + 4 * k);
-	ctx.lineTo(x + w - cBot - 4 * k, y + h + 4 * k);
-	ctx.stroke();
+	ctx.lineWidth = snapWidth(ctx, 1.8);
+	strokePolyline(ctx, [[x + cBot + 4 * k, y + h + 4 * k], [x + w - cBot - 4 * k, y + h + 4 * k]], ctx.lineWidth);
 
+	const mainW = snapWidth(ctx, 2.4);
 	ctx.fillStyle = PLATE;
-	poly(ctx, pts);
+	poly(ctx, pts, mainW);
 	ctx.fill();
 
 	// Broken perimeter frame: crisp top bar + heavy lower-corner brackets.
 	ctx.strokeStyle = accent;
-	ctx.lineWidth = 2.4;
-	ctx.beginPath();
-	ctx.moveTo(x + cTop, y);
-	ctx.lineTo(x + w - cTop, y);
-	ctx.moveTo(x, y + h - cBot - 18 * k);
-	ctx.lineTo(x, y + h - cBot);
-	ctx.lineTo(x + cBot, y + h);
-	ctx.lineTo(x + w - cBot, y + h);
-	ctx.lineTo(x + w, y + h - cBot);
-	ctx.lineTo(x + w, y + h - cBot - 18 * k);
-	ctx.stroke();
+	ctx.lineWidth = mainW;
+	strokePolyline(ctx, [[x + cTop, y], [x + w - cTop, y]], mainW);
+	strokePolyline(ctx, [
+		[x, y + h - cBot - 18 * k], [x, y + h - cBot], [x + cBot, y + h],
+		[x + w - cBot, y + h], [x + w, y + h - cBot], [x + w, y + h - cBot - 18 * k],
+	], mainW);
 
 	// Subtle side wing brackets outside the core that pulse slowly during the final sprint (< 1.5 Hz).
 	const pulse = urgent ? 0.55 + 0.45 * Math.sin(run.time * 6.2) : 0.7;
 	ctx.strokeStyle = accent;
 	ctx.globalAlpha = pulse;
-	ctx.lineWidth = 2.5;
+	ctx.lineWidth = snapWidth(ctx, 2.5);
 	for (const s of [-1, 1]) {
 		const bx = mid + s * (w / 2 + 5 * k);
-		ctx.beginPath();
-		ctx.moveTo(bx - s * 4 * k, y + 24 * k);
-		ctx.lineTo(bx, y + 28 * k);
-		ctx.lineTo(bx, y + h - 38 * k);
-		ctx.lineTo(bx - s * 4 * k, y + h - 34 * k);
-		ctx.stroke();
+		strokePolyline(ctx, [
+			[bx - s * 4 * k, y + 24 * k], [bx, y + 28 * k], [bx, y + h - 38 * k], [bx - s * 4 * k, y + h - 34 * k],
+		], ctx.lineWidth);
 	}
 	ctx.globalAlpha = 1;
 
@@ -300,7 +290,7 @@ function clockCore(ctx, x, y, w, h, k, left, run) {
 	for (let i = 0; i < ticks; i++) {
 		const tx = x + 28 * k + ((w - 56 * k) * i) / (ticks - 1);
 		const tall = i % 5 === 0 ? 7 * k : 4 * k;
-		ctx.fillRect(tx - 1, y + 3 * k, 2, tall);
+		fillSnapRect(ctx, tx - 1, y + 3 * k, 2, tall);
 	}
 
 	const beat = urgent ? 1 + 0.09 * (1 - (run.time % 1)) : 1;
@@ -326,15 +316,15 @@ function comboModule(ctx, x, y, w, h, k, wide, run, feel) {
 	ctx.save();
 	// Offset cyan hairline behind the stepped gauge.
 	ctx.strokeStyle = active ? 'rgba(55,230,255,0.48)' : 'rgba(55,230,255,0.22)';
-	ctx.lineWidth = 1.6;
-	poly(ctx, pts.map(([px, py]) => [px - 3 * k, py + 3 * k]));
+	ctx.lineWidth = snapWidth(ctx, 1.6);
+	poly(ctx, pts.map(([px, py]) => [px - 3 * k, py + 3 * k]), ctx.lineWidth);
 	ctx.stroke();
 
 	ctx.fillStyle = PLATE;
-	poly(ctx, pts);
-	ctx.fill();
 	ctx.strokeStyle = active ? hot : '#757dd0';
-	ctx.lineWidth = 2.2;
+	ctx.lineWidth = snapWidth(ctx, 2.2);
+	poly(ctx, pts, ctx.lineWidth);
+	ctx.fill();
 	ctx.stroke();
 
 	// Heavy slanted stripe on the right rim.
@@ -381,11 +371,11 @@ function crewMeter(ctx, x, y, width, h, run) {
 	const ink = ready ? INK : OWL;
 	const u = h / 40;
 	ctx.save();
-	cutPath(ctx, x, y, width, h, 8 * u);
+	ctx.strokeStyle = ready || run.aloft ? OWL : '#757dd0';
+	ctx.lineWidth = snapWidth(ctx, 2);
+	cutPath(ctx, x, y, width, h, 8 * u, ctx.lineWidth);
 	ctx.fillStyle = ready ? OWL : PLATE;
 	ctx.fill();
-	ctx.strokeStyle = ready || run.aloft ? OWL : '#757dd0';
-	ctx.lineWidth = 2;
 	ctx.stroke();
 	const size = (ready ? 19 : 14) * u;
 	drawText(ctx, label, x + 10 * u, y + (h - size) / 2, size, { color: ink });
@@ -398,16 +388,16 @@ function crewMeter(ctx, x, y, width, h, run) {
 		if (run.aloft) {
 			const fill = Math.max(0, Math.min(1, CREW * run.lift / LIFT_SECONDS - i));
 			ctx.fillStyle = '#464057';
-			ctx.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+			fillSnapRect(ctx, cx - r, cy - r, 2 * r, 2 * r);
 			ctx.fillStyle = OWL;
-			ctx.fillRect(cx - r, cy - r, 2 * r * fill, 2 * r);
+			if (fill > 0) fillSnapRect(ctx, cx - r, cy - r, 2 * r * fill, 2 * r);
 			continue;
 		}
 		ctx.fillStyle = i < run.crew ? ink : '#514c70';
 		poly(ctx, [[cx - r, cy - r], [cx, cy - r * 0.55], [cx + r, cy - r], [cx + r, cy + r * 0.43], [cx, cy + r], [cx - r, cy + r * 0.43]]);
 		ctx.fill();
 		ctx.fillStyle = ready ? OWL : INK;
-		for (const side of [-1, 1]) ctx.fillRect(cx + side * r * 0.43 - r * 0.2, cy - r * 0.2, r * 0.4, r * 0.4);
+		for (const side of [-1, 1]) fillSnapRect(ctx, cx + side * r * 0.43 - r * 0.2, cy - r * 0.2, r * 0.4, r * 0.4);
 	}
 	ctx.restore();
 }
@@ -424,21 +414,21 @@ function turboMeter(ctx, x, y, width, tall, run) {
 	];
 	ctx.save();
 	ctx.strokeStyle = on ? 'rgba(55,230,255,0.55)' : 'rgba(255,79,216,0.28)';
-	ctx.lineWidth = 1.5;
-	poly(ctx, pts.map(([px, py]) => [px + 3, py + 3]));
+	ctx.lineWidth = snapWidth(ctx, 1.5);
+	poly(ctx, pts.map(([px, py]) => [px + 3, py + 3]), ctx.lineWidth);
 	ctx.stroke();
 
 	ctx.fillStyle = PLATE;
-	poly(ctx, pts);
-	ctx.fill();
 	ctx.strokeStyle = edge;
-	ctx.lineWidth = 2.2;
+	ctx.lineWidth = snapWidth(ctx, 2.2);
+	poly(ctx, pts, ctx.lineWidth);
+	ctx.fill();
 	ctx.stroke();
 
 	// Twin thruster intake ticks on the left face.
 	ctx.fillStyle = on ? '#eaf6ff' : edge;
-	ctx.fillRect(x + 4, y + tall * 0.28, 3, tall * 0.18);
-	ctx.fillRect(x + 4, y + tall * 0.56, 3, tall * 0.18);
+	fillSnapRect(ctx, x + 4, y + tall * 0.28, 3, tall * 0.18);
+	fillSnapRect(ctx, x + 4, y + tall * 0.56, 3, tall * 0.18);
 
 	const labelSize = fitSize('TURBO', tall * 0.33, width * 0.36);
 	const labelW = drawText(ctx, 'TURBO', x + 13, y + (tall - labelSize) / 2, labelSize, { color: on ? RUSH : QUIET });
@@ -499,35 +489,32 @@ function carriedBoxes(ctx, w, h, wide, k, m, run, busy) {
 		[trayX, trayY], [trayX + trayW - c, trayY], [trayX + trayW, trayY + c],
 		[trayX + trayW, trayY + trayH], [trayX + c, trayY + trayH], [trayX, trayY + trayH - c],
 	];
+	const frameW = snapWidth(ctx, 2.2);
 	ctx.fillStyle = PLATE;
-	poly(ctx, pts);
+	poly(ctx, pts, frameW);
 	ctx.fill();
 
 	// Broken frame: open along the upper loading edge, solid side and bottom cradle.
 	ctx.strokeStyle = edge;
-	ctx.lineWidth = 2.2;
-	ctx.beginPath();
-	ctx.moveTo(trayX, trayY + trayH * 0.25);
-	ctx.lineTo(trayX, trayY + trayH - c);
-	ctx.lineTo(trayX + c, trayY + trayH);
-	ctx.lineTo(trayX + trayW, trayY + trayH);
-	ctx.lineTo(trayX + trayW, trayY + c);
-	ctx.lineTo(trayX + trayW - c, trayY);
-	ctx.stroke();
+	ctx.lineWidth = frameW;
+	strokePolyline(ctx, [
+		[trayX, trayY + trayH * 0.25], [trayX, trayY + trayH - c], [trayX + c, trayY + trayH],
+		[trayX + trayW, trayY + trayH], [trayX + trayW, trayY + c], [trayX + trayW - c, trayY],
+	], frameW);
 
 	// Left cargo-latch stripe with subtle diagonal corporate stripes.
 	ctx.fillStyle = full ? SNACK : CYAN;
-	ctx.fillRect(trayX, trayY + 4, Math.max(3, 4 * (wide ? k : 1)), trayH - c - 6);
+	fillSnapRect(ctx, trayX, trayY + 4, Math.max(3, 4 * (wide ? k : 1)), trayH - c - 6);
 
 	// Five individual backpack compartment dividers and slot indicator dots.
 	for (let i = 0; i < MAX_BOXES; i++) {
 		const slotX = x + step * i;
 		if (i > 0) {
 			ctx.fillStyle = 'rgba(185,192,240,0.18)';
-			ctx.fillRect(slotX - 2, trayY + 6, 1.5, trayH - 12);
+			fillSnapRect(ctx, slotX - 2, trayY + 6, 1.5, trayH - 12);
 		}
 		ctx.fillStyle = i < run.boxes ? SNACK : 'rgba(255,255,255,0.18)';
-		ctx.fillRect(slotX + step * 0.5 - 6, trayY + trayH - 4, 12, 2.5);
+		fillSnapRect(ctx, slotX + step * 0.5 - 6, trayY + trayH - 4, 12, 2.5);
 		ctx.save();
 		ctx.translate(slotX + step * 0.5 - 2 * (wide ? k : 1), y - 2);
 		ctx.globalAlpha = i < run.boxes ? 1 : 0.16;
@@ -552,25 +539,20 @@ function carriedBoxes(ctx, w, h, wide, k, m, run, busy) {
 		const cut = Math.min(11, pillH * 0.28);
 
 		ctx.save();
+		const pillStroke = snapWidth(ctx, 2.2);
 		ctx.fillStyle = 'rgba(10,4,32,0.86)';
-		cutPath(ctx, pillX, pillY, pillW, pillH, cut);
+		cutPath(ctx, pillX, pillY, pillW, pillH, cut, pillStroke);
 		ctx.fill();
 
 		// Broken dispatch brackets on left and right ends with a thin horizontal rail.
 		ctx.strokeStyle = color;
-		ctx.lineWidth = 2.2;
-		ctx.beginPath();
-		ctx.moveTo(pillX + cut + 14, pillY);
-		ctx.lineTo(pillX + cut, pillY);
-		ctx.lineTo(pillX, pillY + cut);
-		ctx.lineTo(pillX, pillY + pillH);
-		ctx.lineTo(pillX + 18, pillY + pillH);
-		ctx.moveTo(pillX + pillW - 18, pillY);
-		ctx.lineTo(pillX + pillW, pillY);
-		ctx.lineTo(pillX + pillW, pillY + pillH - cut);
-		ctx.lineTo(pillX + pillW - cut, pillY + pillH);
-		ctx.lineTo(pillX + pillW - cut - 14, pillY + pillH);
-		ctx.stroke();
+		ctx.lineWidth = pillStroke;
+		strokePolyline(ctx, [
+			[pillX + cut + 14, pillY], [pillX + cut, pillY], [pillX, pillY + cut], [pillX, pillY + pillH], [pillX + 18, pillY + pillH],
+		], pillStroke);
+		strokePolyline(ctx, [
+			[pillX + pillW - 18, pillY], [pillX + pillW, pillY], [pillX + pillW, pillY + pillH - cut], [pillX + pillW - cut, pillY + pillH], [pillX + pillW - cut - 14, pillY + pillH],
+		], pillStroke);
 
 		// Small calm status diamond on the left edge (< 1.5 Hz).
 		const dSize = Math.max(4, pillH * 0.14);
@@ -709,7 +691,7 @@ export function drawBanner(ctx, view, banner) {
 	slant(ctx, -bandW / 2, topY, bandW, bandH, ctx.fillStyle);
 	// Crisp top broken edge line and diagonal kinetic ticks.
 	ctx.fillStyle = banner.color;
-	ctx.fillRect(-bandW * 0.36, topY, bandW * 0.56, 2.5);
+	fillSnapRect(ctx, -bandW * 0.36, topY, bandW * 0.56, 2.5);
 	for (let i = 0; i < 3; i++) slant(ctx, -bandW * 0.44 + i * 11, topY + 6, 5, 12, banner.color);
 	drawSign(ctx, banner.text, 0, 0, size, { color: banner.color, align: 'center', lean: 0.16 });
 	if (banner.small) {
@@ -721,7 +703,7 @@ export function drawBanner(ctx, view, banner) {
 	ctx.save();
 	ctx.translate(-shift * 0.85, 0);
 	ctx.fillStyle = PINK;
-	ctx.fillRect(-bandW * 0.28, topY + bandH - 3, bandW * 0.64, 2.5);
+	fillSnapRect(ctx, -bandW * 0.28, topY + bandH - 3, bandW * 0.64, 2.5);
 	if (!banner.small) for (let i = 0; i < 3; i++) slant(ctx, bandW * 0.38 + i * 10, topY + bandH - 14, 5, 10, CYAN);
 	ctx.restore();
 
@@ -845,14 +827,14 @@ function storyStrip(ctx, x, y, w, story, maxSize, centered) {
 	const h = size + (centered ? 14 : 18);
 	const top = y - h * 0.18;
 	ctx.save();
-	ctx.fillStyle = PLATE;
-	cutPath(ctx, x, top, w, h, centered ? 9 : 11);
-	ctx.fill();
 	ctx.strokeStyle = story.color;
-	ctx.lineWidth = 2.2;
+	ctx.lineWidth = snapWidth(ctx, 2.2);
+	ctx.fillStyle = PLATE;
+	cutPath(ctx, x, top, w, h, centered ? 9 : 11, ctx.lineWidth);
+	ctx.fill();
 	ctx.stroke();
 	ctx.fillStyle = story.color;
-	ctx.fillRect(x, top + 4, centered ? 6 : 8, h - 8);
+	fillSnapRect(ctx, x, top + 4, centered ? 6 : 8, h - 8);
 	drawText(ctx, story.text, centered ? x + w / 2 + 2 : x + padX + 4, top + (h - size) / 2, size, {
 		color: story.color === OWL ? OWL : '#fff3f5',
 		align: centered ? 'center' : 'left',
@@ -869,40 +851,27 @@ function receiptCard(ctx, x, y, w, h, counted, result, stats, rank, age, time, c
 	ctx.save();
 	// Offset dual-tone magenta border frames the courier voucher.
 	ctx.strokeStyle = 'rgba(255,79,216,0.45)';
-	ctx.lineWidth = 1.8;
-	cutPath(ctx, x + 4, y + 4, w, h, cut);
+	ctx.lineWidth = snapWidth(ctx, 1.8);
+	cutPath(ctx, x + 4, y + 4, w, h, cut, ctx.lineWidth);
 	ctx.stroke();
 
 	// Main dark receipt body with side tear notches at the perforation line.
+	const cardStroke = snapWidth(ctx, 2.4);
 	ctx.fillStyle = PLATE;
-	ctx.beginPath();
-	ctx.moveTo(x + cut, y);
-	ctx.lineTo(x + w, y);
-	ctx.lineTo(x + w, notchY - nR);
-	ctx.lineTo(x + w - nR, notchY);
-	ctx.lineTo(x + w, notchY + nR);
-	ctx.lineTo(x + w, y + h - cut);
-	ctx.lineTo(x + w - cut, y + h);
-	ctx.lineTo(x, y + h);
-	ctx.lineTo(x, notchY + nR);
-	ctx.lineTo(x + nR, notchY);
-	ctx.lineTo(x, notchY - nR);
-	ctx.lineTo(x, y + cut);
-	ctx.closePath();
+	poly(ctx, [
+		[x + cut, y], [x + w, y], [x + w, notchY - nR], [x + w - nR, notchY], [x + w, notchY + nR],
+		[x + w, y + h - cut], [x + w - cut, y + h], [x, y + h], [x, notchY + nR], [x + nR, notchY],
+		[x, notchY - nR], [x, y + cut],
+	], cardStroke);
 	ctx.fill();
 	ctx.strokeStyle = CYAN;
-	ctx.lineWidth = 2.4;
+	ctx.lineWidth = cardStroke;
 	ctx.stroke();
 
 	// Heavy top-left docking corner accent and left-spine courier barcode.
 	ctx.strokeStyle = PINK;
-	ctx.lineWidth = 5;
-	ctx.beginPath();
-	ctx.moveTo(x, y + cut * 2.1);
-	ctx.lineTo(x, y + cut);
-	ctx.lineTo(x + cut, y);
-	ctx.lineTo(x + cut * 2.8, y);
-	ctx.stroke();
+	ctx.lineWidth = snapWidth(ctx, 5);
+	strokePolyline(ctx, [[x, y + cut * 2.1], [x, y + cut], [x + cut, y], [x + cut * 2.8, y]], ctx.lineWidth);
 
 	const leftPad = compact ? 24 : 36;
 	if (!compact) barcode(ctx, x + 12, y + 50, 10, 92, 'rgba(55,230,255,0.28)', true);
@@ -924,7 +893,7 @@ function receiptCard(ctx, x, y, w, h, counted, result, stats, rank, age, time, c
 
 	// Perforated dashed tear-line across the receipt separating total from itemized courier stats.
 	ctx.fillStyle = 'rgba(55,230,255,0.34)';
-	for (let dx = x + nR + 8; dx < x + w - nR - 12; dx += 14) ctx.fillRect(dx, notchY - 1, 8, 2);
+	for (let dx = x + nR + 8; dx < x + w - nR - 12; dx += 14) fillSnapRect(ctx, dx, notchY - 1, 8, 2);
 
 	const valRight = compact ? x + 314 : x + 468;
 	stats.forEach(([name, value, color], i) => {
@@ -937,7 +906,7 @@ function receiptCard(ctx, x, y, w, h, counted, result, stats, rank, age, time, c
 		const dStart = x + leftPad + nameW + 10;
 		const dEnd = valRight - valW - 10;
 		ctx.fillStyle = 'rgba(185,192,240,0.22)';
-		for (let dx = dStart; dx < dEnd - 4; dx += 8) ctx.fillRect(dx, ry + (compact ? 14 : 18), 3, 2);
+		for (let dx = dStart; dx < dEnd - 4; dx += 8) fillSnapRect(ctx, dx, ry + (compact ? 14 : 18), 3, 2);
 	});
 
 	rankStamp(ctx, compact ? x + 388 : x + 580, compact ? y + 184 : y + 230, compact ? 45 : 66, rank, age);
@@ -961,15 +930,15 @@ function nextRank(ctx, x, y, width, size, { score }, { above, from, color }, age
 	const cut = Math.min(16, boxH * 0.22);
 
 	ctx.save();
-	ctx.fillStyle = PLATE;
-	cutPath(ctx, x, boxY, width, boxH, cut);
-	ctx.fill();
 	ctx.strokeStyle = goal.color;
-	ctx.lineWidth = 2.2;
+	ctx.lineWidth = snapWidth(ctx, 2.2);
+	ctx.fillStyle = PLATE;
+	cutPath(ctx, x, boxY, width, boxH, cut, ctx.lineWidth);
+	ctx.fill();
 	ctx.stroke();
 	// Left accent strip marks the tear-off progress stub.
 	ctx.fillStyle = goal.color;
-	ctx.fillRect(x, boxY + cut, 5, boxH - cut - 4);
+	fillSnapRect(ctx, x, boxY + cut, 5, boxH - cut - 4);
 
 	const leftW = textWidth(label, 1) + 0.85 + textWidth(goalTitle, 1);
 	const rightW = rightText ? textWidth(rightText, 1) : 0;
@@ -1041,9 +1010,9 @@ function rankStamp(ctx, x, y, r, rank, age) {
 		ctx.stroke();
 	}
 
-	drawText(ctx, 'RANK', 0, -r * 0.66, r * 0.19, { align: 'center', color: QUIET });
-	const letterSize = fitSize(rank.letter, r * 0.86, r * 1.25, { face: 'blade' });
-	drawText(ctx, rank.letter, 0, -letterSize * 0.44, letterSize, { face: 'blade', color: rank.color, align: 'center' });
+	drawText(ctx, 'RANK', 0, -r * 0.69, r * 0.19, { align: 'center', color: QUIET });
+	const letterSize = fitSize(rank.letter, r * 0.86, r * 1.02, { face: 'blade' });
+	drawText(ctx, rank.letter, 0, -letterSize * 0.36, letterSize, { face: 'blade', color: rank.color, align: 'center' });
 	ctx.restore();
 }
 
@@ -1070,15 +1039,15 @@ function startButton(ctx, x, y, width, text, time) {
 
 	// Offset electric-cyan ghost silhouette gives sharp dual-tone terminal contrast.
 	ctx.strokeStyle = CYAN;
-	ctx.lineWidth = 2.5;
-	cutPath(ctx, x + 5, y + 5, width, h, cut);
+	ctx.lineWidth = snapWidth(ctx, 2.5);
+	cutPath(ctx, x + 5, y + 5, width, h, cut, ctx.lineWidth);
 	ctx.stroke();
 
 	// Primary hot-pink body with crisp white edge and notched grip ticks.
 	ctx.fillStyle = '#ff2fb4';
 	ctx.strokeStyle = '#ffffff';
-	ctx.lineWidth = 3.5;
-	cutPath(ctx, x, y, width, h, cut);
+	ctx.lineWidth = snapWidth(ctx, 3.5);
+	cutPath(ctx, x, y, width, h, cut, ctx.lineWidth);
 	ctx.fill();
 	ctx.stroke();
 
@@ -1105,16 +1074,58 @@ function fitSize(text, maxSize, maxWidth, options) {
 	return Math.min(maxSize, Math.max(8, maxWidth / unit));
 }
 
+/** Returns the active transform when axis-aligned, or null when rotated/skewed. */
+function axisMatrix(ctx) {
+	const m = ctx.getTransform();
+	return Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && m.a > 0 && m.d > 0 ? m : null;
+}
+
+/** Rounds a stroke thickness to whole physical device pixels so hairlines stay crisp at 1280, 2560 and 3840. */
+function snapWidth(ctx, width) {
+	const m = axisMatrix(ctx);
+	if (!m) return width;
+	return Math.max(1, Math.round(width * m.a)) / m.a;
+}
+
+function snapCoord(m, x, y, strokeW) {
+	const pxW = strokeW > 0 ? Math.max(1, Math.round(strokeW * m.a)) : 0;
+	const half = pxW & 1 ? 0.5 : 0;
+	return [
+		(Math.round(x * m.a + m.e - half) + half - m.e) / m.a,
+		(Math.round(y * m.d + m.f - half) + half - m.f) / m.d,
+	];
+}
+
+function fillSnapRect(ctx, x, y, w, h) {
+	const m = axisMatrix(ctx);
+	if (!m) {
+		ctx.fillRect(x, y, w, h);
+		return;
+	}
+	const x0 = Math.round(x * m.a + m.e);
+	const y0 = Math.round(y * m.d + m.f);
+	const x1 = Math.max(x0 + 1, Math.round((x + w) * m.a + m.e));
+	const y1 = Math.max(y0 + 1, Math.round((y + h) * m.d + m.f));
+	ctx.fillRect((x0 - m.e) / m.a, (y0 - m.f) / m.d, (x1 - x0) / m.a, (y1 - y0) / m.d);
+}
+
+function strokePolyline(ctx, pts, strokeW = ctx.lineWidth) {
+	const m = axisMatrix(ctx);
+	ctx.beginPath();
+	for (let i = 0; i < pts.length; i++) {
+		const [px, py] = m ? snapCoord(m, pts[i][0], pts[i][1], strokeW) : pts[i];
+		if (i === 0) ctx.moveTo(px, py);
+		else ctx.lineTo(px, py);
+	}
+	ctx.stroke();
+}
+
 function terminalCorner(ctx, x, y, len, sx, sy, color) {
 	ctx.save();
 	ctx.strokeStyle = color;
 	ctx.globalAlpha = 0.55;
-	ctx.lineWidth = 2;
-	ctx.beginPath();
-	ctx.moveTo(x + sx * len, y);
-	ctx.lineTo(x, y);
-	ctx.lineTo(x, y + sy * len);
-	ctx.stroke();
+	ctx.lineWidth = snapWidth(ctx, 2);
+	strokePolyline(ctx, [[x + sx * len, y], [x, y], [x, y + sy * len]], ctx.lineWidth);
 	ctx.restore();
 }
 
@@ -1124,17 +1135,19 @@ function barcode(ctx, x, y, w, h, color, vertical = false) {
 	ctx.fillStyle = color;
 	let pos = 0;
 	for (const weight of bars) {
-		if (vertical) ctx.fillRect(x, y + (pos / total) * h, w, (weight / total) * h);
-		else ctx.fillRect(x + (pos / total) * w, y, (weight / total) * w, h);
+		if (vertical) fillSnapRect(ctx, x, y + (pos / total) * h, w, (weight / total) * h);
+		else fillSnapRect(ctx, x + (pos / total) * w, y, (weight / total) * w, h);
 		pos += weight + 1;
 	}
 }
 
-function poly(ctx, pts) {
+function poly(ctx, pts, strokeW = 0) {
+	const m = strokeW > 0 ? axisMatrix(ctx) : null;
 	ctx.beginPath();
 	for (let i = 0; i < pts.length; i++) {
-		if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
-		else ctx.lineTo(pts[i][0], pts[i][1]);
+		const [px, py] = m ? snapCoord(m, pts[i][0], pts[i][1], strokeW) : pts[i];
+		if (i === 0) ctx.moveTo(px, py);
+		else ctx.lineTo(px, py);
 	}
 	ctx.closePath();
 }
@@ -1145,8 +1158,8 @@ function blend(ctx, x0, x1, y1, stops) {
 	return paint;
 }
 
-function cutPath(ctx, x, y, w, h, cut) {
-	poly(ctx, [[x + cut, y], [x + w, y], [x + w, y + h - cut], [x + w - cut, y + h], [x, y + h], [x, y + cut]]);
+function cutPath(ctx, x, y, w, h, cut, strokeW = 0) {
+	poly(ctx, [[x + cut, y], [x + w, y], [x + w, y + h - cut], [x + w - cut, y + h], [x, y + h], [x, y + cut]], strokeW);
 }
 
 function slant(ctx, x, y, w, h, color) {

@@ -20,7 +20,8 @@ from sculpt import blend, curve, fbm, noise, rgb, smoothstep, vec
 from shops import AHEAD, BACK, LEFT, STREET, UP, bone_icon, bulbs, glowing, lantern, outline, painted, paw_icon, shade_over, spread, surface_maps
 from studio import step
 
-SIZE, LIGHT = 2048, 1024
+# Pixels along a side of a picture: its colours, and the light on it. The hazards come closest, and share one sheet.
+SIZES = {'props': (4096, 2048), 'stalls': (2048, 1024)}
 TOWARD = vec(0, -1, 0)  # the side of a thing the pup sees first; reading direction there is +x
 
 
@@ -37,8 +38,8 @@ def truck_side(p, n, seed):
 
 def hazard_stripes(p, n, seed):
     band = ((p[:, 0] + p[:, 2] * 1.0) / 0.30) % 1
-    out = np.where((band < 0.5)[:, None], rgb('#ffffff'), rgb('#f0203c'))
-    return metal('#ffffff', 0.05)(p, n, seed) * out
+    red = smoothstep(0.485, 0.515, band) * smoothstep(1.0, 0.97, band)  # soft by half a texel, or the slant has steps
+    return metal('#ffffff', 0.05)(p, n, seed) * blend(np.broadcast_to(rgb('#ffffff'), p.shape), rgb('#f0203c'), red)
 
 
 def box_card(p, n, seed):
@@ -666,8 +667,15 @@ def truck(kit):
             for x, z, r, axis in ((0.885, 0.13, 0.128, (0.55, 0, 0.8)), (0.985, 0.29, 0.100, (0.25, -0.2, 1)), (1.015, 0.43, 0.072, (-0.1, -0.3, 1))):
                 kit.lathe([(r, -0.018), (r + 0.018, -0.012), (r + 0.018, 0.012), (r, 0.018)], (x, 0.385 - 0.09 * z, h + z), 'neon', 16, axis=axis, glow=('danger', 2.2), share=0.06)
         for y in (0.9, 1.5, 5.7):
-            kit.lathe([(0.0, -0.13), (0.20, -0.13), (0.22, -0.09), (0.36, -0.13), (0.42, -0.08), (0.42, 0.10), (0.30, 0.13)], (s * 0.90, y, 0.42), 'rubber', 18, axis=(-s, 0, 0), share=0.4)
-        kit.box((min(s * 0.62, s * 1.02), 0.02, 0.14), (max(s * 0.62, s * 1.02), 0.05, 0.60), 'rubber', share=0.3)
+            tread = [(0.42 - 0.018 * (k % 2) - 0.03 * abs(k / 4 - 1) ** 3, -0.11 + 0.0275 * k) for k in range(9)]
+            kit.lathe([(0.0, -0.13), (0.20, -0.13), (0.22, -0.09), (0.34, -0.14), *tread, (0.34, 0.14), (0.28, 0.13)], (s * 0.90, y, 0.42), 'rubber', 26, axis=(-s, 0, 0), share=0.4)
+        # A mud flap: ribs down its length, a strip to catch the headlights, a steel weight at its hem.
+        inner, outer = sorted((s * 0.64, s * 1.02))
+        kit.box((inner, 0.02, 0.18), (outer, 0.05, 0.60), 'rubber', bevel=0.014, share=0.4)
+        for x in np.linspace(inner + 0.05, outer - 0.05, 5):
+            kit.tube([(x, 0.018, 0.30), (x, 0.018, 0.42)], 0.011, 'gun metal', 6, share=0.05)
+        kit.box((inner + 0.03, 0.006, 0.245), (outer - 0.03, 0.022, 0.275), 'lamp', glow=('danger', 0.9), share=0.1)
+        kit.box((inner - 0.004, 0.010, 0.165), (outer + 0.004, 0.056, 0.20), 'steel', bevel=0.008, share=0.15)
         lamp = vec(s * 0.86, -0.20, 0.50)
         kit.lathe([(0.0, -0.06), (0.135, -0.05), (0.145, 0.0), (0.12, 0.04), (0.10, 0.03)], lamp, 'chrome', 20, axis=TOWARD, share=0.3)
         kit.lathe([(0.105, 0.02), (0.07, 0.05), (0.0, 0.06)], lamp, 'lamp', 16, axis=TOWARD, glow=('tail', 2.8), share=0.2)
@@ -2427,6 +2435,8 @@ STALLS = [
 
 def sheet(title, things, scales):
     """Builds things side by side and bakes them on one picture."""
+    size, light_size = SIZES[title]
+    step_ = size // light_size
     studio.fresh_scene(64)
     kit = Kit(seed=7)
     ranges, start = {}, 0
@@ -2445,7 +2455,7 @@ def sheet(title, things, scales):
     smaller = np.array([scales.get(name, 0.35) for name in ranges])[where_x]
     studio.unwrap(thing, margin=0.0012, angle=50, scale=lambda f: shares[f] * smaller[f])
     # Paint in each thing's own space: 30 m steps are taken off again.
-    maps = surface_maps_near(thing)
+    maps = surface_maps_near(thing, size)
     filled = maps['filled']
     mat = np.where(filled, np.round(maps['values'][..., 0]).astype(int), -1)
     color = painted(maps['where'], maps['facing'], mat, maps['values'][..., 1], kit.names)
@@ -2456,19 +2466,19 @@ def sheet(title, things, scales):
     ground = studio.mesh_object('ground', [(-20, -20, 0), (len(things) * 30, -20, 0), (len(things) * 30, 20, 0), (-20, 20, 0)], [(0, 1, 2, 3)])
     ground.data.materials.append(clay)
     bpy.context.scene.world = None
-    occlusion = studio.bake([thing], 'AO', LIGHT, 'ao', samples=64, margin=0)[..., 0]
-    occlusion = np.repeat(np.repeat(occlusion, SIZE // LIGHT, 0), SIZE // LIGHT, 1)
+    occlusion = studio.bake([thing], 'AO', light_size, 'ao', samples=64, margin=0)[..., 0]
+    occlusion = np.repeat(np.repeat(occlusion, step_, 0), step_, 1)
     shade = np.where(maps['values'][..., 2] > 0.01, 1, 0.30 + 0.70 * np.clip(occlusion, 0, 1) ** 0.8)
     color_image = studio.picture_from('colour', np.clip(color, 0, 1))
-    small = filled[::SIZE // LIGHT, ::SIZE // LIGHT]
+    small = filled[::step_, ::step_]
     lights = []
     for slots in ([SLOT[s] for s in ('danger', 'snack', 'door', 'sign', 'trim')], [SLOT[s] for s in ('white', 'warm', 'tail')]):
         thing.data.materials.clear()
         thing.data.materials.append(glowing(color_image, slots, 9))
-        light = studio.bake([thing], 'DIFFUSE', LIGHT, 'light', samples=256, margin=4, pass_filter={'DIRECT', 'INDIRECT'})[..., :3].mean(axis=2, keepdims=True)
+        light = studio.bake([thing], 'DIFFUSE', light_size, 'light', samples=256, margin=4, pass_filter={'DIRECT', 'INDIRECT'})[..., :3].mean(axis=2, keepdims=True)
         lights.append(studio.smooth_noise_out(light, small, 1)[..., 0])
         step(f'light {slots}: average {lights[-1][small].mean():.3f}')
-    lights.append(occlusion[::SIZE // LIGHT, ::SIZE // LIGHT] * 3.0)
+    lights.append(occlusion[::step_, ::step_] * 3.0)
     art = lambda name: os.path.join(studio.GAME_ART, name)
     studio.save_picture(spread(color * shade[..., None], filled), art(f'{title}.webp'), quality=86)
     studio.save_picture(np.sqrt(np.clip(spread(np.stack(lights, axis=2), small) / 3.0, 0, 1)), art(f'{title}-light.webp'), srgb=False, quality=86)
@@ -2497,8 +2507,8 @@ def ranges_index(ranges, face):
             return i
 
 
-def surface_maps_near(thing):
-    maps = surface_maps(thing, SIZE)
+def surface_maps_near(thing, size):
+    maps = surface_maps(thing, size)
     maps['filled'] = maps['where'][..., 0] > -19
     maps['where'][..., 0] = np.where(maps['filled'], (maps['where'][..., 0] + 15) % 30 - 15, 0)
     return maps

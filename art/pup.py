@@ -41,16 +41,23 @@ BONES = [
     ('tail3', 'tail2', (0, -0.45, 0.80), (0, -0.36, 0.95)),
     ('tail4', 'tail3', (0, -0.36, 0.95), (0.03, -0.22, 0.81)),
 ]
+
+
+def out_along(s, far, y=0.0, start=(0.245, 0.930)):
+    """A place on his arm as it is modelled: so far from the shoulder, straight out and a little down. A jacket is cut that way too: its shoulder then folds little, up or down."""
+    return (s * (start[0] + 0.940 * far), y, start[1] - 0.342 * far)
+
+
 for side, s in (('L', -1), ('R', 1)):
     BONES += [
-        (f'clav{side}', 'chest', (s * 0.05, 0, 0.955), (s * 0.232, 0, 0.95)),  # a raised arm takes its shoulder along
-        (f'arm{side}1', f'clav{side}', (s * 0.232, 0, 0.95), (s * 0.340, 0, 0.816)),  # short and stout, like his legs: hanging, his fingers end at his hips
-        (f'arm{side}2', f'arm{side}1', (s * 0.340, 0, 0.816), (s * 0.443, 0, 0.700)),
-        (f'hand{side}', f'arm{side}2', (s * 0.443, 0, 0.700), (s * 0.543, 0, 0.590)),
-        (f'index{side}', f'hand{side}', (s * 0.4914, 0.038, 0.6467), (s * 0.525, 0.056, 0.610)),
-        (f'middle{side}', f'hand{side}', (s * 0.4914, 0, 0.6467), (s * 0.536, 0, 0.598)),
-        (f'ring{side}', f'hand{side}', (s * 0.4914, -0.038, 0.6467), (s * 0.525, -0.056, 0.610)),
-        (f'thumb{side}', f'hand{side}', (s * 0.4672, 0.050, 0.6734), (s * 0.497, 0.106, 0.641)),
+        (f'clav{side}', 'chest', (s * 0.05, 0, 0.945), out_along(s, 0)),  # a raised arm takes its shoulder along
+        (f'arm{side}1', f'clav{side}', out_along(s, 0), out_along(s, 0.172)),  # short and stout, like his legs: hanging, his fingers end at his hips
+        (f'arm{side}2', f'arm{side}1', out_along(s, 0.172), out_along(s, 0.327)),
+        (f'hand{side}', f'arm{side}2', out_along(s, 0.327), out_along(s, 0.476)),
+        (f'index{side}', f'hand{side}', out_along(s, 0.399, 0.038), out_along(s, 0.449, 0.056)),
+        (f'middle{side}', f'hand{side}', out_along(s, 0.399), out_along(s, 0.465)),
+        (f'ring{side}', f'hand{side}', out_along(s, 0.399, -0.038), out_along(s, 0.449, -0.056)),
+        (f'thumb{side}', f'hand{side}', out_along(s, 0.363, 0.050), out_along(s, 0.407, 0.106)),
         (f'leg{side}1', 'hips', (s * 0.125, 0, 0.56), (s * 0.15, 0.03, 0.34)),
         (f'leg{side}2', f'leg{side}1', (s * 0.15, 0.03, 0.34), (s * 0.165, -0.01, 0.12)),
         (f'foot{side}', f'leg{side}2', (s * 0.165, -0.01, 0.12), (s * 0.165, 0.16, 0.04)),
@@ -251,10 +258,23 @@ def jacket(p):
     hem = torus(p * vec(1, 1 / 0.86, 1), vec(0, 0, 0.525), (0, 0, 1), 0.235, 0.028)
     collar = torus(p * vec(1, 1 / 0.9, 1), vec(0, 0, 1.02), (0, 0, 1), 0.155, 0.04)
     d = smooth_union(d, hem, 0.012)
-    # Shoulders: wide enough for arms to hang from.
+    # Shoulders that slope from the collar, and sleeves that grow out of them: one piece of cloth, no seam for a joint to show at.
     mirrored = np.stack([np.abs(p[:, 0]), p[:, 1], z], axis=1)
-    d = smooth_union(d, capsule(mirrored, vec(0.06, 0, 0.945), vec(0.190, 0, 0.938), 0.092, 0.086), 0.06)
-    return smooth_union(d, collar, 0.02)
+    d = smooth_union(d, capsule(mirrored, vec(0.05, 0, 0.945), vec(0.215, 0, 0.928), 0.092, 0.090), 0.07)
+    return smooth_union(smooth_union(d, sleeve(mirrored), 0.034), collar, 0.02)
+
+
+def sleeve(p):
+    """A sleeve of plain cloth, the right one: full at the shoulder, narrow at the wrist. Nothing sits on the elbow: his arm turns inside the sleeve, and a point modelled at its back would come out at the side."""
+    a, b = AT['armR1']
+    _b, c = AT['armR2']
+    axis = (c - a) / np.linalg.norm(c - a)
+    far = (p - a) @ axis
+    # Cloth lies in a few long slack folds, and in short ones where the elbow bends.
+    slack = 0.0035 * (noise(p * vec(0.6, 1.6, 1.6), 9, 32) - 0.5) * smoothstep(0.02, 0.10, far)
+    d = chain(p, [a, b, c], [0.094, 0.077, 0.057], 0.010) - slack
+    d = np.maximum(d, (p - c) @ axis)
+    return smooth_union(d, torus(p, c - axis * 0.014, axis, 0.047, 0.018), 0.010)
 
 
 def along(p, a, b):
@@ -262,55 +282,74 @@ def along(p, a, b):
     return (p - a) @ d / (d @ d)
 
 
-def chambers(p, side):
-    """Along a sleeve, 0 to 2, and the same counted in padded chambers: wide at the shoulder, narrow at the cuff, their seams aslant."""
-    a, b = AT[f'arm{side}1']
-    _b, c = AT[f'arm{side}2']
-    t = np.where(along(p, a, b) < 1, np.clip(along(p, a, b), 0, 1), 1 + np.clip(along(p, b, c), 0, 1))
-    return t, t / 0.46 + 0.16 * t * t + 1.6 * p[:, 1]
+def raglan(p):
+    """How far outside the seam that runs from his collar down to the armpit, in front and behind: quilted cloth inside it, plain cloth outside."""
+    return (np.abs(p[:, 0]) - 0.095) * 0.808 + (p[:, 2] - 1.0) * 0.589
 
 
-def elbow_patch(p, side):
-    """The dark patch on the point of the elbow, which shows from afar how the arm is bent."""
-    b, c = AT[f'arm{side}2']
-    axis = c - AT[f'arm{side}1'][0]
+def side_panel(p, arm, far, up):
+    """How far inside the dark panel that runs from the hem up his side into the armpit, and on along the underside of the sleeve to a point at the elbow."""
+    onto = smoothstep(0.02, 0.75, arm)
+    low = smoothstep(0.80, 0.53, p[:, 2])  # behind, its edge slants forward on the way down
+    beside_him = 0.118 - 0.036 * low - np.abs(p[:, 1] - 0.018 - 0.022 * low) - 1.5 * np.maximum(0, p[:, 2] - 0.80)
+    shoulder = AT['armR1'][0]
+    over = (np.abs(p[:, 0]) - shoulder[0]) * up[0] + (p[:, 2] - shoulder[2]) * up[2]
+    under_arm = 0.115 * (1 - smoothstep(0.050, 0.180, far)) - 0.015 - 0.085 * np.arctan2(np.abs(p[:, 1]), -over)
+    return (1 - onto) * beside_him + onto * under_arm
+
+
+def on_sleeve(p):
+    """How much a place on the jacket belongs to an arm (0 to 1), how far down that arm it is, and which way is up on it."""
+    q = np.stack([np.abs(p[:, 0]), p[:, 1], p[:, 2]], axis=1)
+    a = AT['armR1'][0]
+    axis = AT['armR2'][1] - a
     axis = axis / np.linalg.norm(axis)
-    far = np.hypot(((p - b) @ axis) / 0.052, ((p - b) @ np.cross(axis, vec(0, 1, 0))) / 0.044)
-    return smoothstep(1.06, 0.98, far) * (p[:, 1] < b[1])
+    far = (q - a) @ axis
+    beside = np.linalg.norm(q - a - far[:, None] * axis, axis=1)
+    # It reaches no lower than this: a raised arm must not pull at the band round his chest.
+    return smoothstep(-0.050, 0.050, far) * smoothstep(0.138, 0.100, beside), far, np.cross(vec(0, 1, 0), axis) * -1
 
 
-def sleeve(side):
-    a, b = AT[f'arm{side}1']
-    _b, c = AT[f'arm{side}2']
+PAW = 0.94  # the size of his paws against the drawing below: a little wider than the cuff, so that they are seen from behind, and no mittens
 
-    def field(p):
-        t, count = chambers(p, side)
-        swell = quilt(count, 0.0, 1.0) * 0.85 * (0.7 + 0.5 * noise(p, 9, 32)) * smoothstep(1.95, 1.75, t) - 0.005 * smoothstep(1.8, 1.5, t)
-        d = chain(p, [a - (b - a) * 0.06, b, c], [0.106, 0.088, 0.080], 0.03) - swell * (1 - 0.8 * elbow_patch(p, side))
-        d = smooth_union(d, ellipsoid(p, b + vec(0, -0.047, 0), (0.048, 0.052, 0.048)), 0.02)  # the point of the elbow
-        cuff_at = c - (c - b) * 0.06
-        axis = (c - b) / np.linalg.norm(c - b)
-        d = np.maximum(d, (p - c) @ axis)
-        return smooth_union(d, torus(p, cuff_at, axis, 0.058, 0.026), 0.008)
-    return field
+
+def drawn(p, side):
+    """Places in the paw, as the paw is drawn below."""
+    wrist = AT[f'hand{side}'][0]
+    return wrist + (p - wrist) / PAW
 
 
 def paw(side):
     a, b = AT[f'hand{side}']
     axis = (b - a) / np.linalg.norm(b - a)
     across = vec(0, 1, 0)
+    inward = palm_side(side)
 
     def field(p):
-        d = ellipsoid(p, a + axis * 0.050, (0.070, 0.080, 0.070))
-        d = smooth_union(d, capsule(p, a - axis * 0.04, a + axis * 0.02, 0.046), 0.03)
-        inward = palm_side(side)
+        p = drawn(p, side)
+        # Compact palm built in the local hand frame so thickness stays sleek while width matches the knuckles.
+        rel = p - (a + axis * 0.046 + inward * 0.004)
+        local = np.stack([rel @ axis, rel @ across, rel @ inward], axis=1)
+        d = ellipsoid(local, vec(0, 0, 0), (0.056, 0.064, 0.045))
+        # Short, straight wrist sleeve plug with no bulbous sag.
+        d = smooth_union(d, capsule(p, a - axis * 0.032, a + axis * 0.018, 0.039, 0.043), 0.018)
+        # Three closer, slightly cupped fingers in a relaxed semi-mitten curl aligned with index/middle/ring bones.
         for k in (-1, 0, 1):
-            root, tip = a + axis * 0.080 + across * k * 0.042, a + axis * (0.138 - abs(k) * 0.016) + across * k * 0.060 + inward * 0.012
-            d = smooth_union(d, capsule(p, root, tip, 0.031, 0.030), 0.010)
-        d = smooth_union(d, capsule(p, a + axis * 0.030 + across * 0.055, a + axis * 0.080 + across * 0.106 + inward * 0.022, 0.029, 0.026), 0.014)
+            short = abs(k) * 0.011
+            root = a + axis * 0.066 + across * k * 0.032 + inward * 0.004
+            mid = a + axis * (0.094 - short * 0.65) + across * k * 0.035 + inward * 0.016
+            tip = a + axis * (0.116 - short) + across * k * 0.035 + inward * 0.033
+            finger = smooth_union(capsule(p, root, mid, 0.0255, 0.0240), capsule(p, mid, tip, 0.0240, 0.0215), 0.008)
+            d = smooth_union(d, finger, 0.013)
+        # Distinct, naturally tucked thumb aligned with the thumb bone.
+        t_root = a + axis * 0.030 + across * 0.046 + inward * 0.006
+        t_mid = a + axis * 0.056 + across * 0.070 + inward * 0.020
+        t_tip = a + axis * 0.078 + across * 0.078 + inward * 0.034
+        thumb = smooth_union(capsule(p, t_root, t_mid, 0.0240, 0.0210), capsule(p, t_mid, t_tip, 0.0210, 0.0185), 0.008)
+        d = smooth_union(d, thumb, 0.013)
         for center, size in pads(side):
-            d = smooth_union(d, sphere(p, center - inward * size * 0.55, size), 0.008)
-        return d
+            d = smooth_union(d, sphere(p, center - inward * size * 0.45, size), 0.007)
+        return d * PAW
     return field
 
 
@@ -327,22 +366,26 @@ def paw_weights(side):
     axis, inward = (b - a) / np.linalg.norm(b - a), palm_side(side)
 
     def weights(p):
+        p = drawn(p, side)
         out, aside = (p - a) @ axis, p[:, 1]
-        index = capsule(p, a + axis * 0.060 + vec(0, 0.040, 0), a + axis * 0.122 + vec(0, 0.060, 0) + inward * 0.012, 0.031, 0.030)
-        root, tip = a + axis * 0.030 + vec(0, 0.055, 0), a + axis * 0.080 + vec(0, 0.106, 0) + inward * 0.022
-        thumb = smoothstep(-0.006, 0.010, index - capsule(p, root, tip, 0.029, 0.026)) * smoothstep(-0.10, 0.45, along(p, root, tip))
-        bent = smoothstep(0.062, 0.098, out) * (1 - thumb)
-        low, high = smoothstep(-0.033, -0.019, aside), smoothstep(0.019, 0.033, aside)
+        index = capsule(p, a + axis * 0.062 + vec(0, 0.032, 0), a + axis * 0.112 + vec(0, 0.035, 0) + inward * 0.030, 0.026, 0.022)
+        root = a + axis * 0.030 + vec(0, 0.046, 0) + inward * 0.006
+        tip = a + axis * 0.078 + vec(0, 0.078, 0) + inward * 0.034
+        thumb = smoothstep(-0.006, 0.010, index - capsule(p, root, tip, 0.024, 0.019)) * smoothstep(-0.08, 0.40, along(p, root, tip))
+        bent = smoothstep(0.056, 0.084, out) * (1 - thumb)
+        low, high = smoothstep(-0.024, -0.012, aside), smoothstep(0.012, 0.024, aside)
         return {f'hand{side}': 1 - bent - thumb, f'thumb{side}': thumb, f'index{side}': bent * high, f'middle{side}': bent * low * (1 - high), f'ring{side}': bent * (1 - low)}
     return weights
 
 
 def pads(side):
-    """The soft pads of a paw: a large one in the palm, one under each finger."""
+    """The soft pads of a paw: a large one in the palm, one under each curled fingertip and thumb."""
     a, b = AT[f'hand{side}']
     axis, inward = (b - a) / np.linalg.norm(b - a), palm_side(side)
-    out = [(a + axis * 0.050 + inward * 0.072, 0.036)]
-    return out + [(a + axis * (0.128 - abs(k) * 0.014) + vec(0, k * 0.057, 0) + inward * 0.040, 0.019) for k in (-1, 0, 1)]
+    out = [(a + axis * 0.046 + inward * 0.049, 0.030)]
+    out += [(a + axis * (0.108 - abs(k) * 0.010) + vec(0, k * 0.035, 0) + inward * 0.046, 0.0155) for k in (-1, 0, 1)]
+    out.append((a + axis * 0.074 + vec(0, 0.075, 0) + inward * 0.044, 0.013))
+    return out
 
 
 def leg_frame(p):
@@ -456,19 +499,20 @@ def scarf(p):
     return smooth_union(smooth_union(ring, front, 0.016), knot, 0.012)
 
 
-# The bag for the snacks: a stiff open box on his back, between two straps.
-PACK, PACK_HALF, PACK_WALL = vec(0, -0.425, 0.865), vec(0.252, 0.155, 0.195), 0.024
-FLOOR = 0.715
-SNACK = 0.36  # how large a snack is in there: two side by side, two on them, one on top
-SLOTS = [(x, PACK[1], FLOOR + 0.205 * layer) for layer, x in ((0, -0.110), (0, 0.110), (1, -0.106), (1, 0.106), (2, 0.0))]
+# The bag for the snacks: a stiff open box on his back, between two straps. Narrower than his shoulders: the player rides behind him, and arms whose
+# beginning is hidden look like fins on a box.
+PACK, PACK_HALF, PACK_WALL = vec(0, -0.408, 0.865), vec(0.202, 0.138, 0.180), 0.022
+FLOOR = 0.730
+SNACK = 0.295  # how large a snack is in there: two side by side, two on them, one on top
+SLOTS = [(x, PACK[1], FLOOR + 0.168 * layer) for layer, x in ((0, -0.089), (0, 0.089), (1, -0.086), (1, 0.086), (2, 0.0))]
 
 
 def bag(p):
     room = PACK_HALF - vec(PACK_WALL, PACK_WALL, 0) + vec(0, 0, 0.30)
     d = box(p, PACK, PACK_HALF, 0.045)
     d = smooth_cut(d, box(p, vec(0, PACK[1], FLOOR + room[2]), room, 0.030), 0.010)
-    pocket = box(p, PACK + vec(0, -PACK_HALF[1], -0.108), (0.165, 0.018, 0.055), 0.016)
-    padding = box(p, vec(0, -0.262, 0.86), (0.170, 0.030, 0.150), 0.028)
+    pocket = box(p, PACK + vec(0, -PACK_HALF[1], -0.098), (0.132, 0.018, 0.050), 0.016)
+    padding = box(p, vec(0, -0.262, 0.86), (0.150, 0.030, 0.145), 0.028)
     return smooth_union(smooth_union(d, padding, 0.012), pocket, 0.008)
 
 
@@ -479,13 +523,12 @@ def bag_rim(p):
 
 
 def straps(p):
-    """Down over the chest from under the scarf, then back round his ribs to the bag."""
+    """Down over the chest inside the shoulder armhole, then back round the ribs to the narrower bag."""
     ribs = jacket(p)
-    around = np.minimum(ribs, np.minimum(sleeve('L')(p), sleeve('R')(p)))
     x, z = np.abs(p[:, 0]), p[:, 2]
-    front = np.maximum(np.abs(x - 0.128 - 0.10 * np.maximum(0, 0.85 - z)) - 0.026, np.maximum(0.69 - z, np.maximum(z - 1.0, 0.05 - p[:, 1])))
-    side = np.maximum(np.abs(z - 0.69 - 0.12 * (0.20 - p[:, 1])) - 0.016, np.maximum(0.125 - x, p[:, 1] - 0.30))
-    return np.minimum(np.maximum(np.abs(around - 0.004) - 0.012, front), np.maximum(np.abs(ribs - 0.002) - 0.010, side)) * 0.8
+    front = np.maximum(np.abs(x - 0.116 - 0.08 * np.maximum(0, 0.85 - z)) - 0.023, np.maximum(0.69 - z, np.maximum(z - 1.0, 0.05 - p[:, 1])))
+    side = np.maximum(np.abs(z - 0.69 - 0.11 * (0.20 - p[:, 1])) - 0.015, np.maximum(0.115 - x, np.maximum(p[:, 1] - 0.28, z - 0.84)))
+    return np.minimum(np.maximum(np.abs(ribs - 0.008) - 0.012, front), np.maximum(np.abs(ribs - 0.006) - 0.011, side)) * 0.8
 
 # The board: a long deck with kicked nose and tail, two hover pods under it, a tube round its edge.
 def deck_outline(p):
@@ -617,13 +660,17 @@ def tail_tip(p, n, color):
 
 
 def paint_paw(side):
-    furry = paint_fur(CREAM, 0.012, seed=3)
+    a, b = AT[f'hand{side}']
+    axis = (b - a) / np.linalg.norm(b - a)
+    # Short velvety paw fur trims shorter toward the fingertips so the hand reads cleanly without puffing into a ball.
+    fur_len = lambda p: 0.0058 * smoothstep(0.135, 0.050, (p - a) @ axis) + 0.0024
+    furry = paint_fur(CREAM, fur_len, seed=3)
 
     def paint(p, n):
         color, rough, height, glow, fur = furry(p, n)
-        pad = np.min([np.linalg.norm(p - center, axis=1) - size * 1.02 for center, size in pads(side)], axis=0)
-        on = smoothstep(0.004, -0.003, pad) * smoothstep(0.1, 0.4, n @ palm_side(side))
-        return blend(color, rgb('#ff8fa3'), on), rough - 0.25 * on, height, glow, fur * smoothstep(0.0, 0.02, pad)
+        pad = np.min([np.linalg.norm(drawn(p, side) - center, axis=1) - size * 1.04 for center, size in pads(side)], axis=0)
+        on = smoothstep(0.004, -0.003, pad) * smoothstep(0.05, 0.35, n @ palm_side(side))
+        return blend(color, rgb('#ff8fa3'), on), rough - 0.25 * on, height, glow, fur * smoothstep(0.0, 0.016, pad)
     return paint
 
 
@@ -650,23 +697,46 @@ def paint_jacket(p, n):
     folds = fbm(p, 16, 4, 21)
     color = blend(PINK, PINK_DEEP, np.clip(folds * 0.75 - 0.15 + smoothstep(0.75, 0.5, z) * 0.35, 0, 1))
     seam = np.abs(((lie - 0.60) / 0.096 + 0.5) % 1 - 0.5) * 0.096
+    # Down in the body, plain cloth over the shoulders and in the sleeves: rings of padding make a machine of an arm.
+    arm, far, up = on_sleeve(p)
+    side = np.where(x > 0, 1.0, -1.0)
+    above = n[:, 0] * up[0] * side + n[:, 2] * up[2]
+    outside = raglan(p)
+    panel = smoothstep(-0.0015, 0.0015, side_panel(p, arm, far, up))
+    body = smoothstep(0.001, -0.005, outside) * (1 - panel)
     in_quilt = (z > 0.56) & (z < 0.985) & (beside > 0.030)
-    height = 0.0045 * (folds - 0.5) + 0.0006 * fabric(p) - np.where(in_quilt, 0.003 * smoothstep(0.006, 0.0, seam), 0)
+    height = 0.0045 * (folds - 0.5) + 0.0006 * fabric(p) - np.where(in_quilt, 0.003 * smoothstep(0.006, 0.0, seam), 0) * body
     # Short creases run out of every seam.
     turn = np.arctan2(x, y)
     row = np.floor((lie - 0.60) / 0.096 + 0.5)
     crease = np.sin(turn * 26 + 9 * noise(p, 9, 5) + row * 2.4) * smoothstep(0.036, 0.004, seam)
-    height = height + np.where(in_quilt, 0.0030 * crease, 0)
-    color = color * (1 - 0.55 * np.where(in_quilt, smoothstep(0.011, 0.001, seam), 0))[:, None]
+    height = height + np.where(in_quilt, 0.0030 * crease, 0) * body
+    color = color * (1 - 0.55 * np.where(in_quilt, smoothstep(0.011, 0.001, seam), 0) * body)[:, None]
+    # The seam from the collar to the armpit, and folds that fan out of the armpit over chest and sleeve: there the cloth is pulled whenever he lifts an arm.
+    stitched = smoothstep(0.0045, 0.0015, np.abs(outside)) * (np.abs(x) > 0.10) * (z > 0.80) * (1 - panel)
+    color = color * (1 - 0.35 * stitched)[:, None]
+    height = height - 0.0028 * stitched
+    px, pz = np.abs(x) - 0.262, z - 0.815
+    reach = np.hypot(px, pz)
+    fan = np.sin(np.arctan2(pz, px) * 11 + 5 * noise(p, 8, 14)) * smoothstep(0.020, 0.050, reach) * smoothstep(0.140, 0.060, reach)
+    height = height + 0.0014 * fan * (1 - panel)
+    color = color * (1 - 0.16 * np.clip(-fan, 0, 1))[:, None]
+    # Its own shadow lies in the armpit, wherever the arm is.
+    color = color * (1 - 0.38 * smoothstep(0.110, 0.020, reach) * smoothstep(0.5, -0.1, above))[:, None]
     rough = 0.52 + 0.18 * folds
+    # A panel of the shorts' dark cloth parts arm and body.
+    color = blend(color, blend(rgb('#2f3288'), NAVY, np.clip(folds * 0.9, 0, 1)), panel)
+    height = height + 0.0018 * panel * np.sin((z - 0.35 * np.abs(y)) * 150)
+    rough = rough + 0.26 * panel
     glow = np.zeros(len(p))
     # Reflective band, zip, ribbed hem and collar.
-    band = np.abs(lie - 0.744)
+    band = np.where((arm > 0.3) & (far > 0.02), 1, np.abs(lie + 0.20 * np.maximum(0, np.abs(x) - 0.14) - 0.744))
+    band = band + panel  # it ends at the dark panel: there every raised arm would pull a corner out of it
     color = blend(color, CYAN, smoothstep(0.022, 0.019, band))
     glow = np.maximum(glow, smoothstep(0.020, 0.017, band) * 0.55)
     edge = smoothstep(0.026, 0.024, band) * smoothstep(0.019, 0.021, band)
     color = blend(color, NAVY, edge)
-    ribs = np.maximum(smoothstep(0.553, 0.548, z), smoothstep(0.985, 0.99, z))
+    ribs = np.maximum(smoothstep(0.553, 0.548, z), smoothstep(0.985, 0.99, z) * (np.abs(x) < 0.19) * smoothstep(0.186, 0.180, np.hypot(x, y)))
     color = blend(color, NAVY, ribs)
     height = height + ribs * 0.0025 * np.sin(turn * 90)
     # The flap's two edges, the zip between them, its slider with a tab.
@@ -699,35 +769,20 @@ def paint_jacket(p, n):
     color = blend(color, WHITE, emblem)
     glow = np.maximum(glow * (disc_at > 0.002) * (beside > 0.018), emblem * 0.3)
     height = height + 0.003 * smoothstep(0.002, -0.002, disc_at)
+    # One stripe runs from the collar over the shoulder down to the cuff. It breaks only at the elbow: that is what makes a bone of a sleeve.
+    line = np.where((above > 0.55) & (np.abs(x) > 0.125) & (z > 0.70), np.abs(y + 0.020), 1)
+    color = blend(color, NAVY, smoothstep(0.0245, 0.0225, line))
+    color = blend(color, WHITE, smoothstep(0.0175, 0.0155, line))
+    height = height + 0.0016 * smoothstep(0.0245, 0.0215, line)
+    # Creases on the inside of the elbow, fanning out; a cuff in the jacket's own deeper colour.
+    elbow = far - 0.172
+    pinch = smoothstep(0.050, 0.005, np.abs(elbow)) * smoothstep(0.01, 0.05, y) * (arm > 0.5)
+    height = height + 0.0030 * np.sin(elbow * (150 + 500 * np.clip(y, 0, 0.1)) + 3 * noise(p, 12, 6)) * pinch
+    cuff = smoothstep(0.294, 0.298, far) * (arm > 0.5)
+    round_ = np.arctan2(y, above)
+    color = blend(color, PINK_DEEP * 0.62, cuff)
+    height = height + cuff * 0.0022 * np.sin(round_ * 34)
     return color, rough, height, glow, None
-
-
-def paint_sleeve(side):
-    a, b = AT[f'arm{side}1']
-    _b, c = AT[f'arm{side}2']
-
-    def paint(p, n):
-        t, count = chambers(p, side)
-        folds = fbm(p, 16, 4, 33)
-        color = blend(PINK, PINK_DEEP, np.clip(folds * 0.8 - 0.2, 0, 1))
-        seam = np.abs((count + 0.5) % 1 - 0.5) * 0.085
-        axis = (c - b) / np.linalg.norm(c - b)
-        aside = np.cross(axis, vec(0, 1, 0))
-        turn = np.arctan2(p[:, 1] - b[1], (p - b) @ aside)
-        crease = np.sin(turn * 9 + 8 * noise(p, 10, 6) + np.floor(count + 0.5) * 2.4) * smoothstep(0.034, 0.004, seam)
-        padded = smoothstep(1.86, 1.82, t)
-        height = 0.0045 * (folds - 0.5) + 0.0006 * fabric(p) + padded * (0.0028 * crease - 0.003 * smoothstep(0.007, 0.0, seam))
-        color = color * (1 - 0.55 * padded * smoothstep(0.011, 0.001, seam))[:, None]
-        band = np.abs(count - 3.5)
-        color = blend(color, NAVY, smoothstep(0.31, 0.29, band))
-        color = blend(color, CYAN, smoothstep(0.25, 0.23, band))
-        glow = smoothstep(0.24, 0.21, band) * 0.55
-        patch = elbow_patch(p, side)
-        color, glow = blend(color, NAVY, patch), glow * (1 - patch)
-        cuff = smoothstep(1.86, 1.88, t)
-        height = height + cuff * 0.0025 * np.sin(turn * 20)
-        return blend(color, NAVY, cuff), 0.52 + 0.18 * folds, height, glow, None
-    return paint
 
 
 def paint_shorts(p, n):
@@ -854,14 +909,14 @@ def paint_bag(p, n):
     stripe = smoothstep(0.0125, 0.0105, band)
     color = blend(blend(color, NAVY, smoothstep(0.019, 0.017, band)), CYAN, stripe)
     glow = np.maximum(glow, stripe * 0.6)
-    pocket = behind & (ax < 0.152) & (z < -0.05)
+    pocket = behind & (ax < 0.118) & (z < -0.05)
     zip_ = np.where(pocket, np.abs(z + 0.075), 1)
     color = blend(blend(color, NAVY, smoothstep(0.010, 0.008, zip_)), rgb('#e8ecff'), smoothstep(0.004, 0.003, zip_))
-    # The paw: large enough to be read from the other end of the street.
+    # The paw: proportioned cleanly for the narrower delivery pack and readable from afar.
     x, up = q[:, 0], z - 0.075
-    paw = np.hypot(x / 1.15, up + 0.026) - 0.042
-    for tx, tz in ((-0.066, 0.018), (-0.025, 0.050), (0.025, 0.050), (0.066, 0.018)):
-        paw = np.minimum(paw, np.hypot((x - tx) * 1.15, up - tz) - 0.020)
+    paw = np.hypot(x / 1.15, up + 0.025) - 0.040
+    for tx, tz in ((-0.062, 0.017), (-0.0235, 0.047), (0.0235, 0.047), (0.062, 0.017)):
+        paw = np.minimum(paw, np.hypot((x - tx) * 1.15, up - tz) - 0.019)
     print_ = smoothstep(0.002, -0.002, paw) * behind
     color, glow = blend(color, WHITE, print_), np.maximum(glow, print_ * 0.55)
     inside = (ax < PACK_HALF[0] - 0.012) & (np.abs(q[:, 1]) < PACK_HALF[1] - 0.012) & (p[:, 2] > FLOOR - 0.012)
@@ -873,11 +928,11 @@ def paint_bag(p, n):
 
 def paint_strap_band(p, n):
     x, z = np.abs(p[:, 0]), p[:, 2]
-    middle = np.abs(x - 0.128 - 0.10 * np.maximum(0, 0.85 - z))
+    middle = np.abs(x - 0.116 - 0.08 * np.maximum(0, 0.85 - z))
     front = (p[:, 1] > 0.06) & (z > 0.72)
     color = np.tile(NAVY * 1.25, (len(p), 1))
-    line = smoothstep(0.0045, 0.0030, np.abs(middle - 0.0165)) * front
-    buckle = smoothstep(0.002, -0.001, np.maximum(np.abs(z - 0.795) - 0.018, middle - 0.024)) * front
+    line = smoothstep(0.0042, 0.0028, np.abs(middle - 0.0145)) * front
+    buckle = smoothstep(0.002, -0.001, np.maximum(np.abs(z - 0.795) - 0.017, middle - 0.021)) * front
     color = blend(blend(color, CYAN, line), rgb('#dfe5f7'), buckle)
     return color, 0.6 - 0.3 * buckle, 0.0008 * np.sin((x + z) * 700) + 0.002 * buckle, line * 0.4 * (1 - buckle), None
 
@@ -945,8 +1000,15 @@ def tail_weights(p):
 def torso_weights(p):
     low = smoothstep(0.60, 0.76, p[:, 2])
     high = smoothstep(0.76, 0.92, p[:, 2])
-    yoke = 0.85 * high * smoothstep(0.09, 0.19, np.abs(p[:, 0])) * smoothstep(0.84, 0.93, p[:, 2])
-    return {'hips': 1 - low, 'spine': low * (1 - high), 'chest': high - yoke, 'clavL': yoke * (p[:, 0] < 0), 'clavR': yoke * (p[:, 0] > 0)}
+    yoke = 0.92 * high * smoothstep(0.08, 0.225, np.abs(p[:, 0])) * smoothstep(0.825, 0.93, p[:, 2])
+    out = {'hips': 1 - low, 'spine': low * (1 - high), 'chest': high - yoke, 'clavL': yoke * (p[:, 0] < 0), 'clavR': yoke * (p[:, 0] > 0)}
+    # The cloth hands over from body to arm across the whole shoulder, but from upper arm to forearm in two fingers' breadth: less makes a kink, more makes a hose.
+    arm, far, _up = on_sleeve(p)
+    fore = smoothstep(-0.030, 0.030, far - 0.172)
+    out = {bone: share * (1 - arm) for bone, share in out.items()}
+    for side, mine in (('L', p[:, 0] < 0), ('R', p[:, 0] > 0)):
+        out[f'arm{side}1'], out[f'arm{side}2'] = arm * (1 - fore) * mine, arm * fore * mine
+    return out
 
 
 def shorts_weights(p):
@@ -986,7 +1048,7 @@ def build_parts():
         ('strap', goggle_strap, (-0.44, -0.40, 1.28), (0.44, 0.40, 1.74), 0.010, 1800, paint_strap, rigid('head'), 1.2),
         ('goggles', goggle_frame, (-0.27, -0.40, 1.30), (0.27, 0.38, 1.76), 0.007, 3200, paint_goggles, rigid('head'), 1.5),
         ('glass', goggle_glass, (-0.24, 0.16, 1.48), (0.24, 0.38, 1.74), 0.007, 700, paint_glass, rigid('head'), 1.3),
-        ('jacket', jacket, (-0.34, -0.30, 0.46), (0.34, 0.30, 1.10), 0.0105, 7000, paint_jacket, torso_weights, 1.5),
+        ('jacket', jacket, (-0.62, -0.30, 0.46), (0.62, 0.30, 1.10), 0.0100, 12200, paint_jacket, torso_weights, 1.4),
         ('scarf', scarf, (-0.29, -0.29, 0.88), (0.29, 0.29, 1.17), 0.010, 3000, paint_knit, rigid('chest'), 1.1),
         ('straps', straps, (-0.36, -0.30, 0.60), (0.36, 0.32, 1.04), 0.0085, 1600, paint_strap_band, torso_weights, 1.0),
         ('bag', bag, (-0.28, -0.63, 0.64), (0.28, -0.21, 1.09), 0.0085, 3600, paint_bag, rigid('pack'), 1.2),
@@ -1001,10 +1063,8 @@ def build_parts():
     for side, s in (('L', -1), ('R', 1)):
         def reach(a, b):
             return (min(s * a, s * b), max(s * a, s * b))
-        x0, x1 = reach(0.10, 0.60)
-        parts.append((f'sleeve{side}', sleeve(side), (x0, -0.14, 0.53), (x1, 0.14, 1.08), 0.010, 2600, paint_sleeve(side), chained([f'clav{side}', f'arm{side}1', f'arm{side}2'], (0.05, 0.036)), 1.3))
-        x0, x1 = reach(0.34, 0.65)
-        parts.append((f'paw{side}', paw(side), (x0, -0.15, 0.47), (x1, 0.17, 0.815), 0.0080, 2300, paint_paw(side), paw_weights(side), 1.2))
+        x0, x1 = reach(0.47, 0.76)
+        parts.append((f'paw{side}', paw(side), (x0, -0.15, 0.63), (x1, 0.17, 0.93), 0.0080, 2200, paint_paw(side), paw_weights(side), 1.2))
         x0, x1 = reach(0.05, 0.26)
         parts.append((f'shin{side}', shin(side), (x0, -0.12, 0.05), (x1, 0.14, 0.45), 0.010, 1300, paint_shin, chained([f'leg{side}2', f'foot{side}'], 0.03), 0.9))
         parts.append((f'shoe{side}', shoe(side), (x0, -0.16, -0.02), (x1 + 0.02, 0.27, 0.27), 0.0075, 3000, paint_shoe(side), shoe_weights(side), 1.3))

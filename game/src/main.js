@@ -38,7 +38,7 @@ const game = {
 	screen: 'loading', loaded: 0, clock: 0, run: null, view: null, sparks: createSparks(), hits: new Map(), gates: [],
 	countdown: 0, banner: null, endedFor: 0, result: null, best: Math.max(0, Number(recall('best')) || 0),
 	feel: { ...CALM },
-	chase: 0, distance: 120, pupX: 0, landed: false, dazed: false, fled: false, leftover: 0, freeze: 0, hidden: false, paused: false, toast: null, quality: 1, gaps: { count: 0, sum: 0, first: 0, settled: false },
+	chase: 0, distance: 120, pupX: 0, landed: false, dazed: false, fled: false, leftover: 0, freeze: 0, hidden: false, paused: false, toast: null, quality: 1, unfit: false, gaps: { count: 0, sum: 0, first: 0, slow: 0, smooth: 0, wait: 8, grew: false, settled: false },
 };
 let stage = null;
 
@@ -678,14 +678,20 @@ function aimAt(sprites, { side }, y) {
 	if (late > -0.075) sprites.loose([side * LANE_WIDTH, late * run.speed, 0.03, 0.95], [0, 0, 0, side < 0 ? 7 : 8], DOOR, fade * 3.4);
 }
 
+/** What the screen really shows, in its own pixels. A picture even one pixel off would be blurred all over. */
+let pixels = null;
+
 /** Virtual units for words and numbers: 800 high on a wide screen, 520 wide on an upright phone. */
 function fitPage() {
-	const sharp = Math.min(window.devicePixelRatio || 1, 2);
-	const longest = Math.max(window.innerWidth, window.innerHeight) * sharp;
-	const scale = sharp * Math.min(1, 1920 / longest);
+	game.unfit = false;
+	const sharp = window.devicePixelRatio || 1;
+	const about = [window.innerWidth * sharp, window.innerHeight * sharp].map(Math.round);
+	const [width, height] = pixels?.every((side, i) => Math.abs(side - about[i]) <= 2) ? pixels : about; // some browsers count wrongly when zoomed
+	const phone = Math.min(window.innerWidth, window.innerHeight) < 600;
+	const scale = Math.min(1, (phone ? 2560 : 3840) / Math.max(width, height));
 	for (const surface of [canvas, hud]) {
-		surface.width = Math.max(320, Math.round(window.innerWidth * scale));
-		surface.height = Math.max(240, Math.round(window.innerHeight * scale));
+		surface.width = Math.max(320, Math.round(width * scale));
+		surface.height = Math.max(240, Math.round(height * scale));
 	}
 	const wide = hud.width >= hud.height * 0.95;
 	const unit = wide ? hud.height / 800 : hud.width / 520;
@@ -693,6 +699,7 @@ function fitPage() {
 }
 
 function advance(dt) {
+	if (game.unfit) fitPage();
 	update(dt);
 	const music = game.screen === 'playing' ? (game.run.level.sprint ? 4 : game.run.level.index) : 0;
 	sound.tickMusic(game.screen === 'playing', music, paceNow(), game.feel.lean, game.run?.turbo > 0);
@@ -700,8 +707,9 @@ function advance(dt) {
 }
 
 /**
- * A slower machine gets a smaller 3D picture, not fewer frames. If the smallest is no faster, the screen
- * itself is slow (a phone saving power), and the full picture comes back.
+ * A slower machine gets a smaller 3D picture, not fewer frames. When it runs smoothly again the picture grows back,
+ * and each time that fails it waits twice as long. If the smallest is no faster, the screen itself is slow (a phone
+ * saving power), and the full picture comes back for good.
  */
 function keepPace(gap) {
 	const { gaps } = game;
@@ -711,13 +719,30 @@ function keepPace(gap) {
 	if (gaps.sum < 500 || gaps.count < 6) return;
 	const mean = gaps.sum / gaps.count;
 	gaps.sum = gaps.count = 0;
-	if (mean < 21) return;
+	const at = SIZES.indexOf(game.quality);
+	if (mean < 21) {
+		gaps.slow = 0;
+		gaps.smooth += 1;
+		if (at > 0 && gaps.smooth >= gaps.wait) {
+			gaps.smooth = 0;
+			if (gaps.grew) gaps.wait = Math.max(4, gaps.wait / 4); // the last step held
+			gaps.grew = true;
+			game.quality = SIZES[at - 1];
+		}
+		return;
+	}
+	gaps.smooth = 0;
+	gaps.slow += 1;
+	if (gaps.slow < 2) return; // one hitch is not a slow machine
+	gaps.slow = 0;
 	gaps.first ||= mean;
-	const next = SIZES[SIZES.indexOf(game.quality) + 1];
-	if (next) game.quality = next;
-	else {
+	if (at < SIZES.length - 1) {
+		game.quality = SIZES[Math.min(SIZES.length - 1, at + (mean > 34 ? 2 : 1))];
+		gaps.wait = Math.min(960, gaps.wait * 2);
+		gaps.grew = false;
+	} else if (mean > gaps.first * 0.88) {
 		gaps.settled = true;
-		if (mean > gaps.first * 0.88) game.quality = 1;
+		game.quality = 1;
 	}
 }
 function holdOn() {
@@ -726,7 +751,14 @@ function holdOn() {
 	game.banner = { text: 'READY?', color: '#37e6ff', age: 0, life: 1.1 };
 }
 
-window.addEventListener('resize', fitPage);
+try {
+	new ResizeObserver(([{ devicePixelContentBoxSize: [box] }]) => {
+		pixels = [box.inlineSize, box.blockSize];
+		game.unfit = true;
+	}).observe(hud, { box: 'device-pixel-content-box' });
+} catch {
+	window.addEventListener('resize', fitPage); // a browser that cannot tell
+}
 document.addEventListener('visibilitychange', () => {
 	game.hidden = document.hidden;
 	if (document.hidden) sound.rest();

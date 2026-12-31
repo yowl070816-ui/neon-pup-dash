@@ -34,8 +34,16 @@ export const textWidth = (text, size, { face = 'tech', gap } = {}) => (lineOf(te
 function onGrid(ctx, text, x, y, size, { face = 'tech', gap, align = 'left', lean = 0 }, paint) {
 	const { path, width } = lineOf(text, face, gap);
 	const unit = size / 6;
+	let ox = x - width * unit * { left: 0, center: 0.5, right: 1 }[align];
+	let oy = y;
+	const m = ctx.getTransform();
+	// Snap non-rotated text origins onto whole device pixels so small and 4K glyphs stay crisp.
+	if (Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && m.a > 0 && m.d > 0) {
+		ox = (Math.round(ox * m.a + m.e) - m.e) / m.a;
+		oy = (Math.round(oy * m.d + m.f) - m.f) / m.d;
+	}
 	ctx.save();
-	ctx.translate(x - width * unit * { left: 0, center: 0.5, right: 1 }[align], y);
+	ctx.translate(ox, oy);
 	ctx.transform(unit, 0, -lean * unit, unit, lean * unit * 3, 0);
 	ctx.lineJoin = 'miter';
 	ctx.miterLimit = 3;
@@ -47,12 +55,19 @@ function onGrid(ctx, text, x, y, size, { face = 'tech', gap, align = 'left', lea
 /** Flat letters, `size` pixels tall, their top at y. edge: a dark rim. */
 export function drawText(ctx, text, x, y, size, options = {}) {
 	const { color = '#ffffff', glow = 0, edge } = options;
+	const m = ctx.getTransform();
+	const pxSize = size * Math.hypot(m.a, m.b);
+	const edgeWidth = Math.max(1.06, Math.min(1.42, 1.44 - pxSize * 0.005));
 	return onGrid(ctx, text, x, y, size, options, (path) => {
 		ctx.strokeStyle = edge ?? color;
-		ctx.lineWidth = edge ? 1.3 : 1.7;
+		ctx.lineJoin = 'round';
+		ctx.lineCap = 'round';
+		ctx.lineWidth = edge ? edgeWidth : 1.55;
 		if (edge) ctx.stroke(path);
 		const alpha = ctx.globalAlpha;
 		if (glow > 0) {
+			ctx.strokeStyle = color;
+			ctx.lineWidth = 1.65;
 			ctx.globalAlpha = alpha * glow;
 			ctx.stroke(path);
 			ctx.globalAlpha = alpha;
@@ -146,12 +161,12 @@ const dash = [
 	'M481 269V107H527V168H590V107H636V253L620 269H590V208H527V269Z',
 ].join('');
 
-function printLogo() {
+function printLogo(density) {
 	const sheet = document.createElement('canvas');
-	sheet.width = 1400;
-	sheet.height = 650;
+	sheet.width = Math.max(140, Math.round(700 * density));
+	sheet.height = Math.max(65, Math.round(325 * density));
 	const pen = sheet.getContext('2d');
-	pen.scale(2, 2);
+	pen.scale(sheet.width / 700, sheet.height / 325);
 	pen.transform(1, 0, -0.15, 1, 58, 15);
 	pen.lineJoin = 'round';
 	const ink = (d, color) => {
@@ -185,34 +200,40 @@ function printLogo() {
 	return sheet;
 }
 
-let logo, compact;
-function thumbnail(sheet) {
-	const small = document.createElement('canvas');
-	small.width = 350;
-	small.height = 163;
-	const half = document.createElement('canvas');
-	half.width = 700;
-	half.height = 325;
-	half.getContext('2d').drawImage(sheet, 0, 0, 700, 325);
-	small.getContext('2d').drawImage(half, 0, 0, 350, 163);
-	return small;
+const logos = new Map();
+
+/** Rasterizes the title logo at the canvas's active device-pixel density for native 1:1 sharpness up to 4K. */
+function logoFor(density) {
+	const key = Math.max(0.4, Math.min(4.5, Math.round(density * 50) / 50));
+	let sheet = logos.get(key);
+	if (sheet) return sheet;
+	if (logos.size >= 4) logos.clear();
+	sheet = printLogo(key);
+	logos.set(key, sheet);
+	return sheet;
 }
 
 export function drawLogo(ctx, time = 0, align = 'left') {
-	logo ??= printLogo();
-	const x = align === 'center' ? -350 : 0;
+	const m = ctx.getTransform();
+	const density = Math.hypot(m.a, m.b) || 1;
+	const sheet = logoFor(density);
+	let x = align === 'center' ? -350 : 0;
+	let y = 0;
+	if (Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && m.a > 0 && m.d > 0) {
+		x = (Math.round(x * m.a + m.e) - m.e) / m.a;
+		y = (Math.round(y * m.d + m.f) - m.f) / m.d;
+	}
 	ctx.save();
 	ctx.imageSmoothingEnabled = true;
 	ctx.imageSmoothingQuality = 'high';
-	const matrix = ctx.getTransform();
-	const tiny = Math.hypot(matrix.a, matrix.b) <= 0.5;
-	if (tiny) compact ??= thumbnail(logo);
-	ctx.drawImage(tiny ? compact : logo, x, 0, 700, 325);
+	ctx.drawImage(sheet, x, y, 700, 325);
 	const phase = time % 4.6;
 	if (phase > 4.5) {
+		const sx = sheet.width / 700;
+		const sy = sheet.height / 325;
 		const slip = 6 * Math.sin((phase - 4.5) * Math.PI * 10);
-		ctx.drawImage(logo, 20, 124, 1360, 12, x + 10 + slip, 62, 680, 6);
-		ctx.drawImage(logo, 20, 452, 1360, 18, x + 10 - slip, 226, 680, 9);
+		ctx.drawImage(sheet, 10 * sx, 62 * sy, 680 * sx, 6 * sy, x + 10 + slip, y + 62, 680, 6);
+		ctx.drawImage(sheet, 10 * sx, 226 * sy, 680 * sx, 9 * sy, x + 10 - slip, y + 226, 680, 9);
 	}
 	ctx.restore();
 }

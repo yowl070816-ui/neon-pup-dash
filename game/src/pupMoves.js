@@ -19,7 +19,20 @@ const LONG_PATIENCE = 1.1;
 /** Seconds his arms take from one act to the next. */
 const REACH = 0.18;
 /** How closely an arm follows what an act asks of it, per second: at ease, and when a paw has to be there in time. */
-const EASY = 11;
+const EASY = 34;
+/** In a carve his outer arm is thrown up and opens, the inner one drops and folds: how far (radians), at what speed to the side (m/s), and how fast. */
+const BANK = 0.40;
+const BANK_SPEED = 3.5;
+const BANK_PULL = 30;
+/** While he just rides he holds his arms. Per second, how fast that hold gives way to what the clip does. */
+const HOLD = 3;
+/** How far a sleeve may turn about itself before it gives way (radians), and how much of the rest it still follows: wrung any further, cloth folds up at the shoulder. */
+const WRING = 0.9;
+const WRUNG = 0.35;
+/** Radians a second: a sleeve that has to come round to its other side is seen to turn, not to jump. */
+const UNWIND = 12;
+/** A landing pulls both arms down, and they come up again: at first by so much (radians a second). */
+const LANDED = 9;
 const PROMPT = 60;
 /** His hips lag behind the board: how much, and how far at most. */
 const INERTIA = [0.105, 0, 0.105];
@@ -58,7 +71,7 @@ export function createPupMoves(skeleton, moves) {
 		const shoulder = named[`arm${side}1`];
 		const elbow = named[`arm${side}2`];
 		const wrist = named['hand' + side];
-		return { side, shoulder, elbow, wrist, aLen: Math.hypot(...rest[elbow]), bLen: Math.hypot(...rest[wrist]), flex: 0, bend: null, away: [0, 0, 0, 1], ways: [null, null], prompt: 0, clear: 0, cruise: 0, throwing: [0, 0, 0] };
+		return { side, shoulder, elbow, wrist, aLen: Math.hypot(...rest[elbow]), bLen: Math.hypot(...rest[wrist]), flex: 0, bend: null, away: [0, 0, 0, 1], ways: [null, null], prompt: 0, clear: 0, cruise: 0, hold: null, holding: 0, throwing: [0, 0, 0] };
 	});
 	const below = new Set(bones.flatMap(({ name }, i) => (/^(root|hips|leg|foot|tail)/.test(name) ? [i] : [])));
 	const armSide = new Map(arms.flatMap(({ side, shoulder, elbow, wrist }) =>
@@ -77,6 +90,8 @@ export function createPupMoves(skeleton, moves) {
 	const tail = swings[2].links;
 	/** How far the bag has dropped on its straps. */
 	const load = { at: 0, v: 0 };
+	/** How far his arms are tipped to the side he goes, and how far both are thrown up. */
+	const bank = { at: [0, 0], v: [0, 0] };
 	/** Smooth air-lift, dive, and landing-compression phases driven by owl lift events. */
 	const air = { hang: 0, dive: 0, t: 0, aloft: false, diving: false };
 	const slam = { age: 1, life: 0.48, power: 0 };
@@ -283,7 +298,7 @@ export function createPupMoves(skeleton, moves) {
 			for (const spring of springs) spring.q = null;
 			sway.was = null;
 			for (const arm of arms) {
-				arm.bend = arm.pole = null;
+				arm.bend = arm.pole = arm.hold = arm.wrung = arm.worn = null;
 				arm.away = [0, 0, 0, 1];
 				arm.ways = [null, null];
 				arm.clear = 0;
@@ -292,6 +307,8 @@ export function createPupMoves(skeleton, moves) {
 			sway.v.fill(0);
 			pace = 0;
 			load.at = load.v = 0;
+			bank.at.fill(0);
+			bank.v.fill(0);
 			Object.assign(air, { hang: 0, dive: 0, t: 0, aloft: false, diving: false });
 			Object.assign(slam, { age: 1, life: 0.48, power: 0 });
 		},
@@ -299,6 +316,7 @@ export function createPupMoves(skeleton, moves) {
 		react(event) {
 			if (event.type === 'land') {
 				load.v -= air.aloft && !air.diving ? 1.2 : 0.9;
+				bank.v[1] -= LANDED;
 				if (air.aloft && !air.diving && slam.power < 0.6) Object.assign(slam, { age: 0, life: 0.34, power: 0.46 });
 			} else if (event.type === 'crash') load.v -= 0.9;
 			if (event.type === 'catch') sway.v[2] -= 0.28;
@@ -380,7 +398,7 @@ export function createPupMoves(skeleton, moves) {
 				if (baseFade) lay(baseFade.name, baseFade.t, ease(baseFade.left / 0.25));
 			}
 			takeTurn(dt);
-			let calm = 1, riding = 1, waving = 0;
+			let calm = 1, riding = 1, waving = 0, holding = 1;
 			let interrupt = 0;
 			const reached = arms.map(() => [0, 0, 0]);
 			for (const arm of arms) arm.prompt = 0;
@@ -394,12 +412,13 @@ export function createPupMoves(skeleton, moves) {
 				const bodyShare = layer.cut ? Math.max(0, 1 - layer.gone / layer.bodyCut) : 1;
 				const share = Math.min(1, layer.t / layer.enter, left / layer.leave) * bodyShare;
 				if (layer.name !== 'hello') riding *= 1 - ease(share) * (steering(layer.name) ? 0.35 : 1);
+				if (!steering(layer.name) && !THROWS.includes(layer.name)) holding *= 1 - ease(share);
 				if (THROWS.includes(layer.name)) {
 					// Only the upper body throws; the opposite arm stays compact and steady on the board.
 					const counter = 0.22 * ease(Math.min(1, layer.t / REACH, left / 0.21) * given);
 					lay(layer.name, layer.t, ease(share), 0, ease(share), ease(share), 0, counter);
 					// The body and the shoulder lead, the elbow follows, the wrist comes last.
-					const stages = [bell(layer.t, 0, 0.08, 0.25, 0.46), bell(layer.t, 0.03, 0.14, 0.29, 0.48), bell(layer.t, 0.05, 0.17, 0.31, 0.49)];
+					const stages = [bell(layer.t, 0, 0.07, 0.27, 0.44), bell(layer.t, 0.02, 0.10, 0.28, 0.45), bell(layer.t, 0.03, 0.12, 0.29, 0.46)];
 					const own = reached[layer.name === 'throwL' ? 0 : 1];
 					stages.forEach((stage, k) => (own[k] = Math.max(own[k], stage * given)));
 					continue;
@@ -487,6 +506,7 @@ export function createPupMoves(skeleton, moves) {
 				if (i === arms[0].shoulder || i === arms[1].shoulder) {
 					const arm = arms[i === arms[0].shoulder ? 0 : 1];
 					arm.cruise = riding * (1 - waving) * (1 - Math.max(lifted, dive, Math.max(0, compress)));
+					arm.holding = holding;
 					balance(arm, dt, calm, arms[arm === arms[0] ? 1 : 0].throwing[0], airPose);
 					if (base.name === 'ride') carry(arm, arm.side === 'L' ? arm.cruise : riding * (1 - Math.max(lifted, dive)), dt);
 					spare(arm, dt);
@@ -617,20 +637,30 @@ export function createPupMoves(skeleton, moves) {
 		const sign = side === 'L' ? -1 : 1;
 		const riding = base.name === 'ride' ? (baseFade ? 1 - baseFade.left / 0.25 : 1) : 0;
 		const ride = riding * calm;
-		const t = base.t + (side === 'L' ? 0 : 1.3);
-		const drift = ride * (Math.sin(t * 2.37) + Math.sin(t * 3.71 + 0.8)) * 0.008;
-		let whole = plus(plus(a, b), sway.at, 0.6 * ride);
-		whole[1] += drift;
+		let whole = plus(plus(a, b), sway.at, 0.12 * ride);
 		let goalFlex = arm.flex;
+		// Riding, he holds his arms, as anyone does who keeps his balance: his chest works beneath them. They move when he does something, and then at once.
+		const board = world.q[named.root], back = inverse(board);
+		const now = [...unit(turned(back, whole)), ...unit(turned(back, a)), arm.flex];
+		arm.hold ??= now;
+		const firm = riding * arm.holding;
+		const steer = layers.some((layer) => steering(layer.name)) ? 0 : 1;
+		arm.hold = arm.hold.map((v, i) => v + (now[i] - v) * Math.min(1, dt * HOLD * firm * steer));
+		const carve = bank.at[0] * sign;
+		if (firm) {
+			const span = Math.hypot(...whole);
+			whole = plus(whole, plus(turned(board, unit(arm.hold.slice(0, 3))).map((v) => v * span), whole, -1), firm);
+			goalFlex += (arm.hold[6] + (carve > 0 ? 0.35 : 0.65) * carve - goalFlex) * firm;
+		}
 		let poleGuide = null;
 		let poleMix = 0;
 		const [lead, unfold, whip] = arm.throwing;
 		if (tuck > 0) {
-			// Keep the non-throwing balance arm compact and steady beside his waist while the other arm whips out.
-			const waist = turned(chest, unit([sign * 0.42, 0.24, -0.86]));
+			// The other arm pulls back, elbow first, as the throwing arm goes out: no throw without its counterweight.
+			const waist = turned(chest, unit([sign * 0.62, -0.10, -0.74]));
 			const span = Math.hypot(...whole) || aLen + bLen;
-			whole = plus(whole, plus(waist.map((v) => v * span), whole, -1), 0.45 * tuck);
-			goalFlex += (1.18 - goalFlex) * 0.45 * tuck;
+			whole = plus(whole, plus(waist.map((v) => v * span), whole, -1), 0.6 * tuck);
+			goalFlex += (1.34 - goalFlex) * 0.6 * tuck;
 		}
 		if (lead > 0) {
 			// The throwing arm goes out past the bag, so that it shows from behind, and stays below his cheek.
@@ -648,28 +678,30 @@ export function createPupMoves(skeleton, moves) {
 			poleMix = 0.65 * lead;
 		} else if (airPose.dive > 0.01) {
 			// Meteor dive: both arms reach compactly down-forward to hug the tucked nose-down board.
-			const aim = turned(chest, unit([sign * 0.42, 0.56, -0.72]));
+			const aim = turned(chest, unit([sign * 0.60, 0.50, -0.62]));
 			const span = Math.hypot(...whole) || aLen + bLen;
 			whole = plus(whole, plus(aim.map((v) => v * span), whole, -1), airPose.dive);
-			goalFlex += (0.86 - goalFlex) * airPose.dive;
+			goalFlex += (1.13 + 0.06 * sign - goalFlex) * airPose.dive;
 			poleGuide = turned(chest, [sign * 0.72, -0.45, -0.52]);
 			poleMix = 0.7 * airPose.dive;
 		} else if (airPose.lifted > 0.01) {
-			// Carried by the owls: short, compact arms steady the straps near his chest with a slight pendulum bob.
-			const bob = 0.06 * Math.sin(airPose.t * 3.1 + sign);
-			const aim = turned(chest, unit([sign * 0.48, 0.34, 0.04 + bob]));
+			// Carried by the owls he plays the plane: arms out like wings, a little down and back, and they tip as he swings.
+			// Never both alike: the left one leads, the right one is behind and higher, and the wind lifts one after the other.
+			const wind = Math.sin(airPose.t * 11 - 0.5 * sign);
+			const tip = -0.20 * sign * Math.sin(airPose.t * 3.1) + 0.02 * wind;
+			const aim = turned(world.q[named.root], unit([sign * 0.86, 0.12 - 0.14 * sign, -0.20 + 0.06 * sign + tip]));
 			const span = Math.hypot(...whole) || aLen + bLen;
 			whole = plus(whole, plus(aim.map((v) => v * span), whole, -1), airPose.lifted);
-			goalFlex += (1.46 - goalFlex) * airPose.lifted;
-			poleGuide = turned(chest, [sign * 0.68, -0.52, -0.52]);
+			goalFlex += (1.00 + 0.07 * sign + 0.03 * wind - goalFlex) * airPose.lifted;
+			poleGuide = turned(world.q[named.root], [sign * 0.10, -0.80, -0.35]);
 			poleMix = 0.7 * airPose.lifted;
 		} else if (airPose.compress > 0.05) {
 			// Heavy landing squat: arms brace low and compact to absorb the board smash before rebounding.
 			const share = Math.min(1, airPose.compress);
-			const aim = turned(chest, unit([sign * 0.62, 0.26, -0.74]));
+			const aim = turned(chest, unit([sign * 0.62, 0.22 - 0.16 * sign, -0.70]));
 			const span = Math.hypot(...whole) || aLen + bLen;
 			whole = plus(whole, plus(aim.map((v) => v * span), whole, -1), share);
-			goalFlex += (0.90 - goalFlex) * share;
+			goalFlex += (1.08 + 0.10 * sign - goalFlex) * share;
 			poleGuide = turned(chest, [sign * 0.55, -0.62, -0.56]);
 			poleMix = 0.6 * share;
 		} else if (base.name === 'sorry') {
@@ -687,7 +719,8 @@ export function createPupMoves(skeleton, moves) {
 			poleMix = 0.75 * sorryShare;
 		}
 		const pull = EASY + (PROMPT - EASY) * Math.max(arm.prompt, 1 - riding);
-		const line = steady(arm, 0, whole, pull, dt);
+		const tipped = turnAbout(turned(board, [0, 1, 0]), (bank.at[0] * (carve > 0 ? 0.5 : 1) - sign * bank.at[1]) * ride * Math.max(arm.cruise, airPose.lifted) * (1 - Math.max(lead, tuck)));
+		const line = turned(tipped, steady(arm, 0, whole, pull, dt));
 		arm.bend ??= { at: [goalFlex], v: [0] };
 		follow(arm.bend, [goalFlex], pull, dt);
 		const flex = clamp(arm.bend.at[0], 0.4, 2.4);
@@ -695,7 +728,7 @@ export function createPupMoves(skeleton, moves) {
 		const along = (aLen ** 2 - bLen ** 2 + reach ** 2) / (2 * reach);
 		const height = Math.sqrt(Math.max(0, aLen ** 2 - along ** 2));
 		const plane = (v) => plus(v, line, -dot(v, line));
-		let pole = plane(a);
+		let pole = plane(plus(a, plus(turned(board, unit(arm.hold.slice(3, 6))).map((v) => v * aLen), a, -1), firm));
 		// Near full extension the plane is ill-defined. Retain the previous bend in chest space.
 		const support = arm.pole ?? [sign * 0.4, -0.65, -0.75];
 		const supportWeight = Math.max(0, 0.42 * aLen - Math.hypot(...pole));
@@ -721,8 +754,30 @@ export function createPupMoves(skeleton, moves) {
 		const lower = plus(line.map((v) => v * reach), joint, -1);
 		const upperQ = turnTimes(turnBetween(unit(a), unit(joint)), up);
 		const lowerQ = turnTimes(turnBetween(unit(b), unit(lower)), fore);
-		world.q[shoulder] = upperQ;
-		pose.q[elbow] = turnTimes(inverse(upperQ), lowerQ);
+		const sleeve = turnTimes(turnAbout(unit(joint), unwrung(arm, upperQ, unit(joint), pole, dt)), upperQ);
+		// An elbow only bends. Whatever turn is left happens at the wrist, inside the cuff, where nobody sees it.
+		const hinge = turnTimes(turnBetween(turned(sleeve, unit(rest[wrist])), unit(lower)), sleeve);
+		world.q[shoulder] = sleeve;
+		pose.q[elbow] = turnTimes(inverse(sleeve), hinge);
+		pose.q[wrist] = turnTimes(inverse(hinge), turnTimes(lowerQ, pose.q[wrist]));
+	}
+
+	/** By how much an upper arm has to turn about itself, so that the back of its elbow is where it bends and its sleeve is not wrung. */
+	function unwrung(arm, lay, along, pole, dt) {
+		const flat = (v) => unit(plus(v, along, -dot(v, along)));
+		const back = flat(turned(lay, [0, -1, 0])), bent = flat(pole);
+		const toElbow = Math.atan2(dot(along, cross(back, bent)), dot(back, bent));
+		const seen = turnTimes(inverse(world.q[named['clav' + arm.side]]), turnTimes(turnAbout(along, toElbow), lay));
+		let wrung = 2 * Math.atan2(dot(seen, unit(rest[arm.elbow])), seen[3]);
+		// Half a turn to the left and half a turn to the right are one place: stay on the side he came from.
+		const near = arm.wrung ?? 0;
+		wrung -= 2 * Math.PI * Math.round((wrung - near) / (2 * Math.PI));
+		if (Math.abs(wrung) > 1.35 * Math.PI) wrung -= Math.sign(wrung) * 2 * Math.PI;
+		arm.wrung = wrung;
+		const over = Math.max(0, Math.abs(wrung) - WRING);
+		const goal = wrung - Math.sign(wrung) * over * (1 - WRUNG);
+		arm.worn = goal + clamp((arm.worn ?? goal) - goal, -Math.PI, Math.PI) * Math.max(0, 1 - (UNWIND * dt) / Math.max(1e-6, Math.abs((arm.worn ?? goal) - goal)));
+		return toElbow + arm.worn - wrung;
 	}
 
 	/**
@@ -817,6 +872,7 @@ export function createPupMoves(skeleton, moves) {
 		if (sway.was && sway.speed) sway.v = sway.v.map((v, i) => v - Math.max(-9, Math.min(9, speed[i] - sway.speed[i])) * INERTIA[i]);
 		sway.speed = sway.was && speed;
 		sway.was = now;
+		follow(bank, [base.name === 'ride' ? BANK * Math.tanh(speed[0] / BANK_SPEED) : 0, 0], BANK_PULL, dt);
 		const steps = Math.max(1, Math.ceil(dt / 0.008));
 		const h = dt / steps;
 		for (let n = 0; n < steps; n++) {

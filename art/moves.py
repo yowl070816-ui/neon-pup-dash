@@ -99,19 +99,19 @@ def swing(t, period, lag=0.0):
 # ---- one pose: numbers a person would give an actor ----
 
 RIDE = dict(
-    hips=(-0.01, -0.03, 0.425), hips_turn=(-58, 10, 0), spine=(12, 9, 3), chest=(39, 8, 3), neck=(3, -6, -2), head=(4, -8, -6),
+    hips=(-0.01, -0.03, 0.425), hips_turn=(-58, 10, 0), spine=(13, 9, 3), chest=(47, 8, 3), neck=(3, -6, -2), head=(4, -8, -6),
     foot_l=(0.01, 0.31, -66), foot_r=(-0.01, -0.30, -84), lift_l=0.0, lift_r=0.0,
     knee_l=(0.55, 0.85, 0.1), knee_r=(0.95, -0.25, 0.1),
     # Arms as anyone would describe them: the upper arm raised so far from hanging, toward there; the forearm raised so far, toward there.
     # Degrees, seen from his own chest: 0 is straight out to that side, 90 ahead of him, below 0 behind him.
-    arm_l=(50, 4, 82, 56), arm_r=(36, 14, 70, 70),  # elbows bent and forearms ahead of him, not spread; both paws clear of the bag, or from behind he has one arm
+    arm_l=(54, -20, 56, 60), arm_r=(60, -38, 52, 50),  # ready, as in any sport: elbows out and a little back, forearms ahead and low, never level; the left one leads, the right one balances behind it
     hand_l=(0, 0, 0), elbow_l=(-0.3, -0.5, -1.0), palm_l=(0, 0, 0), hand_r=(0, 0, 0), elbow_r=(0.3, -0.5, -1.0),  # or simply where a hand is and the way its elbow points
     strap_l=0.0, strap_r=0.0, edge_r=0.0,  # how far a paw has gone to the strap on his chest, or to the edge of the board
     board=(0, 0, 0), board_turn=(0, 0, 0), root_turn=(0, 0, 0), root=(0, 0, 0),
     arms_real=0.9,  # how much of what the skater's arms do goes into his
     stretch_l=0.0, stretch_r=0.0,  # 1: this arm may go nearly straight, as in a throw
     show=0.0, wave=0.0,  # the palms turned to whoever is before him; his left palm turned to whoever is behind him
-    open_l=0.0, open_r=0.0, jaw=4.0, eyes=1.0, happy=0.0, shock=0.0, ears=(0, 0), tail=(0, 0),
+    open_l=-0.35, open_r=-0.35, jaw=4.0, eyes=1.0, happy=0.0, shock=0.0, ears=(0, 0), tail=(0, 0),
 )
 
 
@@ -158,7 +158,7 @@ def alive(base, t, period, much=1.0):
     shift, after, late_, breath = swing(t, period), swing(t, period, 0.14), swing(t, period, 0.22), swing(t, period / 2, 0.2)
     return dict(
         hips=add(base['hips'], 0, 0.030 * shift * much, 0.010 * breath * much), spine=add(base['spine'], 0, -2.5 * shift * much, 0), chest=add(base['chest'], 4 * after * much, -2.2 * breath, 0),
-        arm_l=add(base['arm_l'], 3 * after * much, -9 * after * much, 5 * late_ * much, -10 * late_ * much), arm_r=add(base['arm_r'], -3 * after * much, 8 * after * much, -3 * after * much, 8 * after * much),
+        arm_l=add(base['arm_l'], 6 * after * much, -10 * after * much, 11 * late_ * much, -12 * late_ * much), arm_r=add(base['arm_r'], -6 * after * much, 9 * after * much, -10 * late_ * much, 11 * late_ * much),
     )
 
 
@@ -170,9 +170,9 @@ def ride(t):
 
 
 FAST = pose(
-    hips=(0.0, -0.08, 0.350), hips_turn=(-62, 16, 0), spine=(12, 15, 2), chest=(38, 12, 2), neck=(5, -12, -1), head=(7, -18, -2),
-    foot_l=(0.01, 0.36, -62), foot_r=(-0.01, -0.36, -86), arm_l=(52, -2, 86, 52), arm_r=(40, 10, 72, 68),
-    open_l=-0.4, open_r=-0.4, jaw=12.0,
+    hips=(0.0, -0.08, 0.350), hips_turn=(-62, 16, 0), spine=(13, 15, 2), chest=(46, 12, 2), neck=(5, -12, -1), head=(7, -18, -2),
+    foot_l=(0.01, 0.36, -62), foot_r=(-0.01, -0.36, -86), arm_l=(59, -28, 60, 64), arm_r=(66, -44, 54, 54),
+    open_l=-0.5, open_r=-0.5, jaw=12.0,
 )
 
 
@@ -190,14 +190,14 @@ def swerve(t, side):
     low = key(t, (0, 0), (0.11, -0.085), (0.20, -0.05), (0.31, 0.03), (0.41, -0.02), (0.5, 0))
     arm = key(t, (0, 0), (0.20, 1), (0.29, 0.92), (0.5, 0))  # last of all, against the turn
     take, a, b = ('134_07', 1.50, 2.42) if side > 0 else ('134_08', 1.30, 2.10)
-    outer, inner = np.array((16, 6, 16, 0)) * arm, np.array((6, -8, 8, 4)) * arm  # the arm on the outside of the turn swings out, the other one back
+    outer, inner = np.array((14, 16, 20, -22)) * arm, np.array((-4, -10, 4, 20)) * arm  # the arm on the outside of the turn opens and reaches out, the other one folds: elbows that never change are a doll's
     left, right = (outer, inner) if side > 0 else (inner, outer)
     calm = 0.45 if side > 0 else 1.0  # turned far to the right, his bag would swing in front of his left paw
     return pose(
         arms_real=CALM_ARMS, real=real(take, a + (b - a) * t / 0.5, 0.8 * float(smoothstep(0.0, 0.14, np.array(t)))), hips=add(RIDE['hips'], 0.055 * weight, 0, low),
         hips_turn=add(RIDE['hips_turn'], nose * 0.5, 0, 10 * weight), spine=add(RIDE['spine'], -5 * twist * calm, 0, 4 * weight * calm), chest=add(RIDE['chest'], -12 * twist * calm, -60 * low, 5 * weight * calm),
         neck=add(RIDE['neck'], -9 * look, 0, 0), head=add(RIDE['head'], -20 * look, 0, -4 * weight),
-        arm_l=tuple(np.array(RIDE['arm_l']) + left), arm_r=tuple(np.array(RIDE['arm_r']) + right), open_l=0.5 * max(0, arm), open_r=0.5 * max(0, arm),
+        arm_l=tuple(np.array(RIDE['arm_l']) + left), arm_r=tuple(np.array(RIDE['arm_r']) + right), open_l=0.4 * arm - 0.35, open_r=0.4 * arm - 0.35, stretch_l=0.6 * arm * (side > 0), stretch_r=0.6 * arm * (side < 0),
         board_turn=(nose, 0, lean), jaw=5 + 11 * abs(look), ears=(-10 * twist, 0),
     )
 
@@ -292,10 +292,10 @@ def crash(t):
     fly = key(t, (0, 0), (0.12, 1), (0.24, 0.5), (0.36, 0), (1, 0))
     sag = key(t, (0, 0), (0.30, 0), (0.42, 1), (0.60, 0.4), (0.78, -0.1), (0.9, 0))
     mill = TAU * float(smoothstep(0.0, 0.62, np.array(t)))
-    loose = key(t, (0, 0), (0.10, 1), (0.46, 1), (0.80, 0), (1, 0))
+    loose = key(t, (0, 0), (0.10, 1), (0.36, 1), (0.68, 0), (1, 0))
     shake = key(t, (0, 0), (0.36, 0), (0.44, 1), (0.7, 0.7), (0.88, 0)) * 26 * swing(t, 0.15)
-    hand_l = np.array(RIDE['hand_l']) * (1 - loose) + np.array((-0.52, 0.10 + 0.17 * sin(mill), 0.92 + 0.20 * cos(mill))) * loose
-    hand_r = np.array(RIDE['hand_r']) * (1 - loose) + np.array((0.52, 0.08 + 0.17 * sin(mill + 0.7), 0.92 + 0.20 * cos(mill + 0.7))) * loose
+    hand_l = np.array(RIDE['hand_l']) * (1 - loose) + np.array((-0.50, 0.12 + 0.17 * sin(mill), 0.86 + 0.20 * cos(mill))) * loose
+    hand_r = np.array(RIDE['hand_r']) * (1 - loose) + np.array((0.52, -0.02 + 0.17 * sin(mill + 1.2), 0.80 + 0.18 * cos(mill + 1.2))) * loose
     return pose(
         root_turn=(18 * fly, 0, 0),
         hips=add(RIDE['hips'], 0, 0.10 * hit, 0.16 * fly - 0.12 * sag), hips_turn=add(RIDE['hips_turn'], 10 * hit, 30 * hit + 8 * sag, 12 * swing(t, 0.36) * loose),
@@ -397,7 +397,7 @@ def surf(t):
     return ridden(RIDE, real('134_15', 0.30 + 1.3 * t / 1.1), much=1.6, tilt=1.3, arms_real=0.3, board_turn=(0, 0, 9 * swing(t, 0.55) * on), jaw=5 + 14 * on, happy=1.0 if 0.2 < t < 0.95 else 0.0, tail=(15 * swing(t, 0.44) * on, 0), open_l=0.6 * on, open_r=0.6 * on, arm_l=add(RIDE['arm_l'], 12 * on, 2 * on, 32 * on, 8 * on), arm_r=add(RIDE['arm_r'], 22 * on, 4 * on, 28 * on, -12 * on))
 
 
-HOT = pose(FAST, hips=(0.0, -0.06, 0.365), arm_l=(60, 2, 98, 44), open_l=0.4, arm_r=(48, 12, 80, 62), open_r=0.4, jaw=20.0)
+HOT = pose(FAST, hips=(0.0, -0.06, 0.365), arm_l=(66, -22, 84, 48), open_l=0.0, arm_r=(68, -40, 74, 30), open_r=0.0, jaw=20.0)
 
 
 def hot(t):
@@ -777,7 +777,7 @@ def solve(p):
     def beside_bag(hand, shoulder, s, most):
         """A paw is where the one riding behind him can see it: past the side of the bag, and that near side comes round when he turns. But never at the cost of a straight elbow."""
         corners = X['pack'] + (PACK + np.array([(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * PACK_HALF - AT['pack'][0]) @ R['pack'].T
-        side = max(s * (corners - X['root']) @ base[:, 0]) + 0.07
+        side = max(s * (corners - X['root']) @ base[:, 0]) + 0.035
         short = 0.05 * math.log1p(math.exp((side - s * (hand - X['root']) @ base[:, 0]) / 0.05))
         to = hand + base @ vec(s * short, 0, -0.25 * short) - shoulder
         far = np.linalg.norm(to)
@@ -834,19 +834,22 @@ def solve(p):
         found[S] = base.T @ (wrist - X[f'arm{S}1']), base.T @ (pole - line * (pole @ line))
         paws[S] = base.T @ (wrist - X['root'])
         fore = R[f'arm{S}2']
-        # A loose paw: its palm half to his side and half to the ground, as far as a forearm turns.
+        # A loose paw: its palm to his side, the thumb ahead. Palms to the ground are a sleepwalker's.
         axis = fore @ norm(AT[f'hand{S}'][0] - AT[f'arm{S}2'][0])
 
         def facing_to(to, most=None):
             palm, to = fore @ palm_side(S), norm(to - axis * (to @ axis))
             spin = math.degrees(math.atan2(np.cross(palm, to) @ axis, palm @ to))
             return about(axis, spin if most is None else most * math.tanh(spin / most)) @ fore @ turn(*p['palm_l'])
-        paw = facing_to(ahead @ vec(-0.55 * s, -0.1, -0.8), 70)
+        paw = facing_to(ahead @ vec(-0.88 * s, -0.25, -0.40), 70)
+        level = np.cross(axis, base @ vec(0, 0, 1))
+        if np.linalg.norm(level) > 0.05:  # held up a little: a wrist that drops looks tired
+            paw = about(norm(level), 5 * np.linalg.norm(level)) @ paw
         if 'drag' in p:  # a loose wrist: the paw hangs behind wherever the arm goes
             point = base.T @ paw @ norm(AT[f'hand{S}'][1] - AT[f'hand{S}'][0])
-            behind = np.cross(point, -p['drag'][S][0]) * 24
+            behind = np.cross(point, -p['drag'][S][0]) * 8  # a little: a wrist that flaps is a wet glove
             far = np.linalg.norm(behind)
-            paw = base @ rotation(norm(behind) * math.radians(36 * math.tanh(far / 36))) @ base.T @ paw
+            paw = base @ rotation(norm(behind) * math.radians(12 * math.tanh(far / 12))) @ base.T @ paw
         if p['show']:  # the palm turned to whoever is looking
             paw = between(paw, facing_to(base @ vec(0, 1, 0)), p['show'])
         if side == 'l' and p['wave']:
@@ -880,10 +883,12 @@ def settle_hands():
 
 
 # Nothing in a body arrives together: the hips lead, and what hangs on them follows, the farther out the later. Seconds.
-LATE = dict(spine=0.012, chest=0.026, neck=0.036, head=0.050, hand_r=0.045, arm_r=0.045, hand_l=0.045, arm_l=0.045, palm_l=0.075, ears=0.05, tail=0.06)
+LATE = dict(spine=0.012, chest=0.026, neck=0.036, head=0.050, hand_r=0.03, arm_r=0.03, hand_l=0.03, arm_l=0.03, palm_l=0.03, ears=0.05, tail=0.06)
 # In the game every bone here is on a spring of its own (radians a second), so that no move ever starts, ends or blends with a jolt.
-LOOSE = dict(hips=46, spine=42, chest=36, neck=32, head=27, clavL=34, clavR=34, armL1=34, armL2=30, handL=26, armR1=34, armR2=30, handR=26)
-LOOSE.update({name + side: pull for name, pull in dict(index=26, middle=23, ring=20, thumb=24).items() for side in 'LR'})
+# All of an arm answers as fast: a forearm slower than its upper arm, and a hand slower still, make a noodle of it.
+LOOSE = dict(hips=46, spine=42, chest=36, neck=32, head=27)
+LOOSE.update({name + side: 60 for name in ('clav', 'hand', 'index', 'middle', 'ring', 'thumb') for side in 'LR'})
+LOOSE.update({f'arm{side}{part}': 60 for side in 'LR' for part in (1, 2)})
 SWINGING = [  # chain, stiffness, damping, how much the wind takes it, weight
     (('earL1', 'earL2'), 260, 13, 0.10, 0.3), (('earR1', 'earR2'), 260, 13, 0.10, 0.3),
     (('tail1', 'tail2', 'tail3', 'tail4'), 150, 9, 0.12, 0.4),

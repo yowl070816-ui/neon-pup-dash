@@ -84,7 +84,7 @@ export async function loadPicture(gl, url, { srgb = true, repeat = false, larges
 	gl.generateMipmap(gl.TEXTURE_2D);
 	sampleBy(gl, levels, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
 	const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
-	if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+	if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
 	image.close();
 	return texture;
 }
@@ -134,7 +134,7 @@ export function drawInstances(gl, mesh, list, count, first = 0, length = mesh.co
 }
 
 
-/** format: 'hdr' (half floats) or 'depth'. `samples` above 1 draws into buffers that must be resolved. */
+/** format: 'hdr' (half floats), 'screen' (as it will be shown) or 'depth'. `samples` above 1 draws into buffers that must be resolved. */
 export function makeTarget(gl, width, height, { format = 'hdr', samples = 1, mips = false, depth = false } = {}) {
 	const target = { width, height, frame: gl.createFramebuffer(), owned: [] };
 	gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
@@ -146,7 +146,7 @@ export function makeTarget(gl, width, height, { format = 'hdr', samples = 1, mip
 		target.owned.push(renderbuffer(gl, width, height, gl.RGBA16F, samples, gl.COLOR_ATTACHMENT0));
 	} else {
 		target.levels = mips ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1;
-		target.texture = blankTexture(gl, width, height, gl.RGBA16F, target.levels);
+		target.texture = blankTexture(gl, width, height, format === 'screen' ? gl.RGBA8 : gl.RGBA16F, target.levels);
 		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.texture, 0);
 	}
 	if (depth) target.owned.push(renderbuffer(gl, width, height, gl.DEPTH_COMPONENT24, samples, gl.DEPTH_ATTACHMENT));

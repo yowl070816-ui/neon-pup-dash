@@ -3,13 +3,15 @@
 /** Every value a shader may be handed. */
 export const UNIFORMS = `
 uniform mat4 uView, uShadowView, uUnview;
-uniform vec2 uBend, uTexel, uCenter;
+uniform vec2 uBend, uTexel, uPixel, uCenter;
 uniform vec4 uKeep;
 uniform float uMirror, uFogDepth, uIsShop, uGlow, uPupX, uReach, uShells, uFurry, uStrands, uFlash, uRound, uDistance, uTime, uSprint, uMoonSize, uFirst, uShare, uRush, uBright, uAspect, uCalm, uDusk, uAloft;
 uniform vec3 uEye, uHaze, uAmbient, uSky, uKey, uKeyFrom, uSignA, uSignB, uSlots[9], uWind, uRim, uWarm, uLine, uEdgeA, uEdgeB, uMoon, uTop, uMiddle, uLow, uTint;
 uniform sampler2D uStreet, uColor, uBaked, uSkin, uSurface, uRelief, uPool, uRoadColor, uRoadRelief, uReflection, uPicture, uBloom;
 uniform sampler2DShadow uShadow;
 uniform vec4 uBones[132];
+/** From one at "end" up to nothing at "start", for a start above the end: smoothstep may not be asked for that. */
+float fadeBetween(float start, float end, float x) { return 1.0 - smoothstep(end, start, x); }
 /** Lights down on the town, so that he and what is after him stand out. Bright signs give way more than dark walls: the detail stays. */
 vec3 dusk(vec3 c) { return c * (1.0 - uDusk) / (1.0 + uDusk * 0.45 * max(c.r, max(c.g, c.b))); }
 `;
@@ -36,34 +38,45 @@ vec3 calm(vec3 c) { return mix(c, mix(vec3(dot(c, vec3(0.3, 0.5, 0.2))), c, 1.15
 vec3 fogged(vec3 color, vec3 at, float keep) {
 	vec3 toPoint = at - uEye;
 	float dist = length(toPoint.xy);
-	// Keep near hazards, boxes, owls and lane lines crisp; bring in district aerial perspective past ~28 m.
-	float nearClear = smoothstep(20.0, 34.0, dist);
-	float far = max(dist - 24.0, 0.0);
+	// Hold mid-distance hazards, lane markings and shop signs crisp; bring in district aerial perspective past ~30 m.
+	float nearClear = smoothstep(25.0, 42.0, dist);
+	float far = max(dist - 29.0, 0.0);
 	float h = max(at.z, 0.0);
-	// Mist clings thicker near the wet street and thins higher up so tall towers separate cleanly.
-	float lowBand = 1.0 - smoothstep(1.5, 22.0, h);
-	float density = uFogDepth * (0.68 + 0.58 * lowBand);
-	float fog = (1.0 - exp(-pow(far * density, 1.28))) * nearClear;
-	// Transition from denser horizon haze near the road into cooler upper-air district tint.
-	vec3 air = mix(uHaze * 1.12, mix(uMiddle, uHaze, 0.48), smoothstep(2.0, 26.0, h));
-	// Gentle lunar forward-scatter brightens distant mist when looking toward the moon.
+	// Mist hugs the wet street and thins overhead so tall towers separate cleanly against the night sky.
+	float lowBand = 1.0 - smoothstep(1.5, 20.0, h);
+	float density = uFogDepth * (0.64 + 0.52 * lowBand);
+	float fog = (1.0 - exp(-pow(far * density, 1.32))) * nearClear;
+	// Blend from deep district horizon haze into cooler upper air without lifting mid-ground shadows to grey.
+	vec3 air = mix(uHaze * 0.92, mix(uMiddle, uHaze, 0.42), smoothstep(2.0, 26.0, h));
+	// Gentle lunar forward-scatter brightens far mist when looking toward the moon.
 	vec3 viewDir = toPoint / max(length(toPoint), 1e-4);
-	float moonGlow = pow(max(dot(viewDir, uMoon), 0.0), 5.0) * smoothstep(32.0, 88.0, dist);
-	air += mix(vec3(1.0, 0.86, 0.68), uLow, 0.45) * moonGlow * 0.34;
-	return mix(color, air, clamp(fog * keep, 0.0, 0.94));
+	float moonGlow = pow(max(dot(viewDir, uMoon), 0.0), 5.0) * smoothstep(44.0, 96.0, dist);
+	air += mix(vec3(1.0, 0.86, 0.68), uLow, 0.45) * moonGlow * 0.26;
+	return mix(color, air, clamp(fog * keep, 0.0, 0.92));
 }
 `;
 
 const SHADOW = `
+// Four bilinear depth comparisons integrate a three-texel tent as the receiver moves.
 float shadowAt(vec3 p) {
 	vec3 s = (uShadowView * vec4(p, 1.0)).xyz * 0.5 + 0.5;
 	if (any(lessThan(s, vec3(0.0))) || any(greaterThan(s, vec3(1.0)))) return 1.0;
-	float sum = 0.0;
-	for (int i = 0; i < 4; i++) {
-		vec2 step_ = vec2(i & 1, i >> 1) - 0.5;
-		sum += texture(uShadow, vec3(s.xy + step_ * vec2(1.7 / 1024.0, 1.7 / 2048.0), s.z - 0.0016));
-	}
-	return sum * 0.25;
+	vec2 size = vec2(textureSize(uShadow, 0));
+	vec2 f = fract(s.xy * size - 0.5);
+	vec2 base = s.xy - f / size;
+	vec2 a = 3.0 - 2.0 * f, b = 4.0 - a;
+	vec2 lo = base - (1.0 - f) / (a * size);
+	vec2 hi = base + (1.0 + f / b) / size;
+	float z = s.z - 0.0014;
+	return (texture(uShadow, vec3(lo, z)) * a.x * a.y
+		+ texture(uShadow, vec3(hi.x, lo.y, z)) * b.x * a.y
+		+ texture(uShadow, vec3(lo.x, hi.y, z)) * a.x * b.y
+		+ texture(uShadow, vec3(hi, z)) * b.x * b.y) * 0.0625;
+}
+// Broaden highlights when neighbouring pixels see different surface directions.
+float normalSpread(vec3 n) {
+	vec3 dx = dFdx(n), dy = dFdy(n);
+	return min(0.12, 0.28 * (dot(dx, dx) + dot(dy, dy)));
 }
 `;
 
@@ -81,8 +94,8 @@ const AROUND = `
 vec3 around(vec3 d) {
 	float up = d.z;
 	vec3 sky = mix(uHaze * 1.3, uSky, smoothstep(0.05, 0.7, up));
-	float wall = smoothstep(0.75, 0.25, abs(up - 0.12));
-	vec3 neon = mix(uSignA, uSignB, step(0.0, sin(d.y * 9.0 + d.x * 4.0)));
+	float wall = 1.0 - smoothstep(0.25, 0.75, abs(up - 0.12));
+	vec3 neon = mix(uSignA, uSignB, smoothstep(-0.24, 0.24, sin(d.y * 9.0 + d.x * 4.0)));
 	float bars = smoothstep(0.55, 0.95, sin(d.y * 21.0) * sin(up * 17.0 + 1.0));
 	return sky + neon * (0.25 + 1.7 * bars) * wall * smoothstep(0.15, 0.7, abs(d.x));
 }
@@ -133,7 +146,7 @@ float paw(vec2 p) {
 /** An advertisement, 7 seconds each: a paw, noodles, milk tea, the beat of the night. at: 0 to 1, from the lower left. */
 vec3 advert(vec2 at, float phase, vec3 a, vec3 b) {
 	float turn = uTime / 7.0 + phase * 4.0, scene = floor(turn), into = fract(turn);
-	float cut = smoothstep(0.05, 0.0, into) + smoothstep(0.96, 1.0, into);
+	float cut = fadeBetween(0.05, 0.0, into) + smoothstep(0.96, 1.0, into);
 	at.x += (fract(sin(floor(at.y * 16.0) * 91.7 + scene) * 437.5) - 0.5) * 0.7 * cut;
 	vec2 p = (at - 0.5) * vec2(2.0, 4.4);
 	a *= 0.8 / max(max(a.r, a.g), a.b); b *= 0.8 / max(max(b.r, b.g), b.b); // the district's hues at full strength
@@ -144,7 +157,7 @@ vec3 advert(vec2 at, float phase, vec3 a, vec3 b) {
 		float beat = 1.0 + 0.07 * sin(uTime * 3.0);
 		float ring = abs(fract(length(p) * 0.9 - uTime * 0.35) - 0.5);
 		c += b * smoothstep(0.42, 0.5, ring) * 0.5;
-		c = mix(c, light, smoothstep(0.06, -0.02, paw(p / 1.25 / beat)));
+		c = mix(c, light, fadeBetween(0.06, -0.02, paw(p / 1.25 / beat)));
 	} else if (which == 1) {
 		vec2 q = p - vec2(0, -0.35);
 		float lift = 0.5 + 0.5 * sin(uTime * 1.4);
@@ -152,9 +165,9 @@ vec3 advert(vec2 at, float phase, vec3 a, vec3 b) {
 		c = mix(c, warm * 1.1, strands * step(abs(q.x), 0.30) * step(-0.1, q.y) * step(q.y, 0.55 + 0.45 * lift));
 		c = mix(c, warm * 0.55, step(abs(q.y - 0.62 - 0.45 * lift - q.x * 0.22), 0.035) * step(-0.45, q.x));
 		c = mix(c, light, step(length(q / vec2(0.80, 0.78)), 1.0) * step(q.y, 0.0));
-		c = mix(c, a * 0.6, smoothstep(0.03, 0.0, abs(q.y + 0.20 + 0.05 * sin(q.x * 18.0))) * step(abs(q.x), 0.70));
-		float steam = smoothstep(0.10, 0.0, abs(abs(q.x) - 0.52 + 0.10 * sin(q.y * 5.0 - uTime * 2.0)));
-		c += light * steam * smoothstep(0.1, 0.4, q.y) * smoothstep(1.7, 0.6, q.y) * 0.35;
+		c = mix(c, a * 0.6, fadeBetween(0.03, 0.0, abs(q.y + 0.20 + 0.05 * sin(q.x * 18.0))) * step(abs(q.x), 0.70));
+		float steam = fadeBetween(0.10, 0.0, abs(abs(q.x) - 0.52 + 0.10 * sin(q.y * 5.0 - uTime * 2.0)));
+		c += light * steam * smoothstep(0.1, 0.4, q.y) * fadeBetween(1.7, 0.6, q.y) * 0.35;
 	} else if (which == 2) {
 		vec2 q = p - vec2(0, -0.10);
 		float half_ = 0.44 + 0.10 * q.y;
@@ -162,7 +175,7 @@ vec3 advert(vec2 at, float phase, vec3 a, vec3 b) {
 		c = mix(c, mix(warm * 0.75, light, smoothstep(-0.3, 0.8, q.y + 0.06 * sin(q.x * 9.0 + uTime * 2.0))), cup);
 		vec2 cell = vec2(q.x * 4.5, q.y * 4.5 + uTime * 0.5), id = floor(cell);
 		float pearl = length(fract(cell) - 0.5 - 0.18 * sin(id * 7.0 + uTime));
-		c = mix(c, vec3(0.05, 0.02, 0.06), smoothstep(0.34, 0.28, pearl) * cup * step(q.y, -0.10));
+		c = mix(c, vec3(0.05, 0.02, 0.06), fadeBetween(0.34, 0.28, pearl) * cup * step(q.y, -0.10));
 		c = mix(c, b, step(abs(q.x - 0.10 - (q.y - 0.95) * 0.18), 0.06) * step(0.95, q.y) * step(q.y, 1.65));
 		c = mix(c, light, step(abs(q.y - 0.98), 0.05) * step(abs(q.x), 0.62));
 	} else {
@@ -170,16 +183,16 @@ vec3 advert(vec2 at, float phase, vec3 a, vec3 b) {
 		float high = 0.30 + 0.22 * sin(uTime * 2.1 + column * 1.7) + 0.16 * sin(uTime * 3.3 + column * 2.9);
 		float bar = step(0.18, fract(at.x * 9.0)) * step(at.y, high) * step(0.25, fract(at.y * 24.0));
 		c = mix(c, mix(a, light, at.y / 0.6), bar);
-		c = mix(c, light, smoothstep(0.05, -0.02, paw((p - vec2(0, 1.15)) / 0.7)));
+		c = mix(c, light, fadeBetween(0.05, -0.02, paw((p - vec2(0, 1.15)) / 0.7)));
 	}
 	float way = fract(at.x * 3.0 - abs(at.y - 0.045) * 8.0 - uTime * 0.5);
 	if (at.y < 0.09) c = mix(b * 0.25, light, step(0.55, way) * 0.8);
 	// Lamps in rows, as long as they are large enough to be seen, and a band that wanders down.
 	vec2 dots = at * vec2(48.0, 112.0);
-	float near = smoothstep(0.7, 0.25, fwidth(dots.y));
+	float near = fadeBetween(0.7, 0.25, fwidth(dots.y));
 	vec2 f = abs(fract(dots) - 0.5);
-	c *= mix(0.80, 1.15 * smoothstep(0.52, 0.34, max(f.x, f.y)), near);
-	return c * (0.92 + 0.16 * smoothstep(0.12, 0.0, abs(fract(at.y + uTime * 0.13) - 0.5)));
+	c *= mix(0.80, 1.15 * fadeBetween(0.52, 0.34, max(f.x, f.y)), near);
+	return c * (0.92 + 0.16 * fadeBetween(0.12, 0.0, abs(fract(at.y + uTime * 0.13) - 0.5)));
 }
 `;
 
@@ -232,8 +245,8 @@ vec3 shopBump(vec3 n, vec3 p, float lum, float strength) {
 	vec3 r1 = cross(py, n), r2 = cross(n, px);
 	float det = dot(px, r1);
 	// Fade out where pixels span wide world areas so distant walls and narrow mobile screens never shimmer.
-	float crisp = smoothstep(0.085, 0.018, length(px) + length(py)) * smoothstep(1e-5, 2e-4, abs(det));
-	vec3 grad = (r1 * dFdx(lum) + r2 * dFdy(lum)) / (abs(det) + 1e-5) * sign(det);
+	float crisp = fadeBetween(0.062, 0.014, max(length(px), length(py)));
+	vec3 grad = (r1 * dFdx(lum) + r2 * dFdy(lum)) / max(abs(det), 1e-8) * sign(det);
 	float mag = length(grad);
 	grad *= min(mag, 1.8) / max(mag, 1e-5);
 	return normalize(n - grad * (strength * crisp));
@@ -242,29 +255,29 @@ vec3 shopBump(vec3 n, vec3 p, float lum, float strength) {
 void shadeShopSurface(vec3 at, vec3 toEye, float power, float metal, vec3 baked, vec3 tintA, vec3 tintB, inout vec3 n, inout vec3 albedo, inout float rough, out vec3 light, out vec3 extraSpec) {
 	extraSpec = vec3(0.0);
 	float mainPass = step(0.0, uMirror);
-	float nearShop = smoothstep(32.0, 9.0, length(uEye - at)) * mainPass;
+	float nearShop = fadeBetween(32.0, 9.0, length(uEye - at)) * mainPass;
 	float wy = at.y + uDistance;
-	float vert = smoothstep(0.62, 0.15, abs(n.z));
+	float vert = fadeBetween(0.62, 0.15, abs(n.z));
 	bool isGlass = power <= 0.0 && rough < 0.16 && metal < 0.1 && vert > 0.5;
 	// Push subtle micro-relief into bricks, plaster, tiles and wood, leaving smooth glass and lit signs flat.
-	vec3 rugged = shopBump(n, at, dot(albedo, vec3(0.299, 0.587, 0.114)), mix(0.09, 0.17, smoothstep(0.20, 0.65, rough)) * nearShop);
+	vec3 rugged = shopBump(n, at, dot(albedo, vec3(0.299, 0.587, 0.114)), mix(0.065, 0.125, smoothstep(0.20, 0.65, rough)) * nearShop);
 	if (power <= 0.0 && !isGlass && nearShop > 0.01) n = rugged;
 	// Rain splash darkens and polishes the wall foot while slow water streaks trickle down vertical facades.
 	float splashH = 1.05 + 0.24 * sin(wy * 1.7 + at.x * 0.9) + 0.14 * sin(wy * 4.3);
-	float damp = smoothstep(splashH, 0.18, at.z) * vert;
+	float damp = fadeBetween(splashH, 0.18, at.z) * vert;
 	float flow = 0.5 + 0.5 * sin(at.z * 3.8 + uTime * 2.4 + sin(wy * 5.2) * 3.1);
-	float runoff = smoothstep(0.60, 0.96, 0.5 + 0.5 * sin(wy * 9.0 + sin(wy * 2.7) * 2.0)) * (0.45 + 0.55 * flow * mainPass) * smoothstep(4.4, 0.6, at.z) * vert;
+	float runoff = smoothstep(0.60, 0.96, 0.5 + 0.5 * sin(wy * 9.0 + sin(wy * 2.7) * 2.0)) * (0.45 + 0.55 * flow * mainPass) * fadeBetween(4.4, 0.6, at.z) * vert;
 	if (power <= 0.0 && !isGlass) {
 		albedo *= 1.0 - damp * 0.22 * (1.0 - metal);
 		rough = mix(rough, min(rough, 0.18), clamp(damp * 0.78 + runoff * 0.30, 0.0, 0.88));
 	}
 	// Warm interior bounce lights shelves and counters while staying dimmer than road hazards and snack boxes.
-	float groundLift = smoothstep(4.8, 0.5, at.z);
+	float groundLift = fadeBetween(4.8, 0.5, at.z);
 	vec3 bounce = groundLift > 0.01 ? streetLight(at.xy, 2.5) : vec3(0.0);
 	light = baked.r * tintA * 1.15 + baked.g * tintB * 1.15 + baked.b * uSlots[3] * 2.25;
 	light += uSlots[3] * smoothstep(0.02, 0.22, baked.b) * 0.15 + bounce * (0.36 * groundLift);
 	light += uAmbient * (mix(0.56, 0.68, groundLift) + 0.44 * n.z) + uSky * 0.35 * max(n.z, 0.0);
-	float fShop = max(dot(n, toEye), 0.0);
+	float fShop = clamp(dot(n, toEye), 0.0, 1.0);
 	// Elongated vertical neon reflections on rain-damp walls, glazed tiles and glass using a cheap rational lobe.
 	if (power <= 0.0 && vert > 0.1 && mainPass > 0.5) {
 		vec3 hVec = normalize(toEye + normalize(vec3(-sign(at.x) * 0.35, -0.35, 0.85)));
@@ -281,21 +294,26 @@ void shadeShopSurface(vec3 at, vec3 toEye, float power, float metal, vec3 baked,
 		float fGlass = max(fShop, 0.25);
 		vec3 inside = at - toEye * (0.55 / fGlass);
 		float iy = inside.y + uDistance;
-		float shelf = smoothstep(0.07, 0.0, abs(fract(inside.z * 1.35) - 0.5) - 0.04);
+		float shelf = fadeBetween(0.07, 0.0, abs(fract(inside.z * 1.35) - 0.5) - 0.04);
 		float litRoom = smoothstep(0.14, 0.70, dot(albedo, vec3(0.3, 0.5, 0.2)) + baked.b * 0.45);
-		float glassBand = smoothstep(0.12, 0.0, abs(fract(iy * 0.45 + inside.z * 0.65) - 0.5) - 0.02) * nearShop;
+		float glassBand = fadeBetween(0.12, 0.0, abs(fract(iy * 0.45 + inside.z * 0.65) - 0.5) - 0.02) * nearShop;
 		extraSpec += uSlots[3] * (0.12 + 0.10 * (1.0 - shelf)) * (0.72 + 0.28 * sin(iy * 2.2)) * litRoom * nearShop;
 		extraSpec += (uSky * 0.45 + uHaze * 0.35) * (0.14 + 0.22 * pow(1.0 - fGlass, 3.0) + 0.12 * glassBand);
 	}
 }
 void main() {
-	float passed = abs(vAt.x - uPupX) < uReach ? smoothstep(-1.3, -0.2, vAt.y) : 1.0;
+	float passed = uCalm > 0.5 && abs(vAt.x - uPupX) < uReach ? smoothstep(-1.3, -0.2, vAt.y) : 1.0;
 	float keep = min(passed, smoothstep(0.6, 1.7, distance(uEye, vAt)));
 	// Houses stay whole, but for what hangs between the camera and him while the owls carry him past the street lamps.
 	if (uIsShop > 0.5) keep = uAloft > 0.5 && abs(vAt.x - uPupX) < 2.6 && vAt.z > 2.5 ? smoothstep(-0.1, 0.9, vAt.y) : 1.0;
-	if (keep < 0.99 && keep < 0.01 + fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))))) discard;
 	vec3 n = normalize(vNormal);
-	vec3 albedo = texture(uColor, vUv).rgb;
+	float spread = normalSpread(n);
+	float detail = fadeBetween(26.0, 9.0, distance(vAt, uEye)) * step(0.0, uMirror);
+	vec3 albedo = texture(uColor, vUv, -0.18 * detail).rgb;
+	// Recover small paint and mortar variations, limiting the contrast change along dark outlines.
+	vec3 coarse = texture(uColor, vUv, 1.35).rgb;
+	vec3 limit = min(albedo, 1.0 - albedo) * 0.13;
+	if (vLook.y == 0.0) albedo += clamp((albedo - coarse) * 0.26, -limit, limit) * detail;
 	vec3 baked = texture(uBaked, vUv).rgb; baked *= baked * 3.0;
 	// A rush order is the same box in blue: its second tint has a negative share.
 	bool rush = vTintB.a < 0.0;
@@ -330,13 +348,14 @@ void main() {
 		shadeShopSurface(vAt, toEye, power, metal, baked, vTintA.rgb, vTintB.rgb, n, albedo, rough, light, shopSpec);
 	} else {
 		// Seen from near, what is painted on a thing also stands out of it, and rain lies on whatever faces the sky.
-		float near = smoothstep(16.0, 5.0, length(uEye - vAt)) * step(0.0, uMirror);
+		float near = fadeBetween(19.0, 6.0, length(uEye - vAt)) * step(0.0, uMirror);
+		float grain = dot(albedo, vec3(0.299, 0.587, 0.114));
+		vec3 relief = shopBump(n, vAt, grain, mix(0.04, 0.105, smoothstep(0.15, 0.5, rough)) * near);
 		if (power <= 0.0 && near > 0.01) {
-			float grain = dot(albedo, vec3(0.299, 0.587, 0.114));
 			float wet = smoothstep(0.35, 0.95, n.z);
-			n = shopBump(n, vAt, grain, mix(0.05, 0.13, smoothstep(0.15, 0.5, rough)) * near);
+			n = relief;
 			rough = clamp(rough + (0.35 - grain) * 0.10 * near, 0.04, 1.0) * (1.0 - 0.40 * wet * near);
-			albedo *= 1.0 - 0.28 * near * smoothstep(0.30, 0.0, vAt.z);
+			albedo *= 1.0 - 0.28 * near * fadeBetween(0.30, 0.0, vAt.z);
 		}
 		vec3 side = streetLight(vAt.xy + n.xy * vec2(2.6, 3.0), 3.0);
 		// What glows on it from afar would wash out its paint from near.
@@ -344,13 +363,16 @@ void main() {
 		light = baked.r * mix(slotColor, vec3(dot(slotColor, vec3(0.34))), 0.25) * 1.0 + baked.g * uSlots[4] * 1.2 + side * 1.7;
 		light += uAmbient * (0.9 + 0.5 * n.z);
 		light += uKey * max(dot(n, uKeyFrom), 0.0) * shadowAt(vAt);
-		light *= held;
+		// Return a little sky fill to unlit paint, without raising emissive edges.
+		light = light * held + uAmbient * 0.12 * fadeBetween(0.6, 0.08, dot(light, vec3(0.333)));
 	}
-	float facing = max(dot(n, toEye), 0.0);
+	float gloss = 1.0 - min(1.0, sqrt(rough * rough + spread));
+	if (keep < 0.99 && keep < 0.01 + fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))))) discard;
+	float facing = clamp(dot(n, toEye), 0.0, 1.0);
 	vec3 lit = albedo * light * (1.0 - 0.6 * metal);
 	float edge = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
 	vec3 shine = around(reflect(-toEye, n)) * mix(vec3(edge), albedo, metal);
-	lit += shine * (1.0 - rough) * (1.0 - rough) * (uIsShop > 0.5 ? 0.68 : 0.9) + shopSpec;
+	lit += shine * gloss * gloss * (uIsShop > 0.5 ? 0.68 : 0.9) + shopSpec;
 	if (power > 0.0) {
 		bool tube = rough > 0.25 && rough < 0.32 && dot(albedo, vec3(1)) > 2.6;
 		float hot = slot == 5 || slot == 8 ? 0.10 : uIsShop > 0.5 ? 0.26 : 0.42;
@@ -372,11 +394,17 @@ out vec4 color;
 void main() {
 	float facing = min(abs(dot(normalize(vNormal), normalize(uEye - vAt))), 1.0);
 	float edge = pow(1.0 - facing, 2.2);
-	float lines = 0.62 + 0.38 * sin(vAt.z * 58.0 - uTime * 5.0);
-	float band = smoothstep(0.10, 0.0, abs(fract(vAt.z * 0.22 - uTime * 0.16 + vHouse) - 0.5));
+	// Band-limit scanlines analytically by screen-space phase derivative to prevent moire and shimmer at any distance or angle.
+	float phase = vAt.z * 58.0 - uTime * 5.0;
+	float fw = max(fwidth(phase), 1e-4);
+	float damp = exp(-0.28 * fw * fw) * fadeBetween(2.6, 0.85, fw);
+	float lines = 0.78 + 0.24 * sin(phase) * damp;
+	float sweep = vAt.z * 0.22 - uTime * 0.16 + vHouse;
+	float sweepW = max(0.10, fwidth(sweep) * 1.6);
+	float band = fadeBetween(sweepW, 0.0, abs(fract(sweep) - 0.5)) * (0.10 / sweepW);
 	vec3 light = mix(vTintA.rgb, vTintB.rgb, smoothstep(4.5, 7.2, vAt.z));
-	float far = smoothstep(75.0, 40.0, vAt.y) * smoothstep(3.0, 9.0, vAt.y);
-	color = vec4(light * (0.42 + 4.4 * edge + 1.4 * band) * mix(1.0, lines, smoothstep(60.0, 15.0, vAt.y)) * far * vTintA.a * (1.0 - uDusk), 1.0);
+	float far = fadeBetween(75.0, 40.0, vAt.y) * smoothstep(3.0, 9.0, vAt.y);
+	color = vec4(light * (0.42 + 4.4 * edge + 1.4 * band) * lines * far * vTintA.a * (1.0 - uDusk), 1.0);
 }`;
 
 export const PUP_VERTEX = `
@@ -411,31 +439,45 @@ ${LIGHT}${AROUND}${SHADOW}${HASH}
 in vec3 vAt; in vec3 vNormal; in vec2 vUv; in float vHigh; in float vFur;
 out vec4 color;
 void main() {
-	vec3 skin = texture(uSkin, vUv).rgb;
+	vec2 dx = dFdx(vUv), dy = dFdy(vUv);
 	vec3 n = normalize(vNormal);
 	vec3 toEye = normalize(uEye - vAt);
+	float spread = normalSpread(n);
+	float cover = 1.0;
+	float hair = 1.0;
 	if (uFurry > 0.5) {
 		if (vFur < 0.003) discard;
+		// The shells use alpha-to-coverage. Blend fine tips into a soft coat as cells shrink below a pixel.
 		vec2 cell = vUv * uStrands;
 		vec2 id = floor(cell);
-		float grown = 0.35 + 0.65 * hash(id);
-		float away = length(fract(cell) - 0.5 - (vec2(hash(id + 7.0), hash(id + 13.0)) - 0.5) * 0.45);
-		if (vHigh > grown || away > 0.62 * (1.0 - vHigh / grown * 0.75)) discard;
-		skin *= mix(0.62, 1.16, vHigh) * (0.88 + 0.24 * hash(id + 3.0));
+		float footprint = max(length(dx), length(dy)) * uStrands;
+		float resolved = fadeBetween(1.9, 0.8, footprint);
+		float tuft = (noise(cell * 0.31) - 0.5) * fadeBetween(2.4, 0.8, footprint);
+		float grown = 0.4 + 0.6 * hash(id);
+		float away = length(fract(cell) - 0.5 - (vec2(hash(id + 7.0), hash(id + 13.0)) - 0.5) * 0.36);
+		float radius = 0.60 * (1.0 - 0.75 * vHigh / grown);
+		float width = clamp(0.34 * footprint, 0.03, 0.40);
+		float strand = fadeBetween(radius + width, radius - width, away) * fadeBetween(grown + 0.03, grown - 0.03, vHigh);
+		cover = mix(fadeBetween(0.86, 0.08, vHigh - 0.32 * tuft) * 0.82, strand, resolved);
+		if (cover < 0.02) discard;
+		hair = mix(0.62, 1.16, vHigh) * (1.0 + (hash(id + 3.0) - 0.5) * 0.30 * resolved);
 	}
-	vec3 surface = texture(uSurface, vUv).rgb;
-	vec3 relief = texture(uRelief, vUv).rgb;
+	vec3 skin = textureGrad(uSkin, vUv, dx * 0.88, dy * 0.88).rgb;
+	skin *= hair;
+	vec3 surface = textureGrad(uSurface, vUv, dx, dy).rgb;
+	vec3 relief = textureGrad(uRelief, vUv, dx, dy).rgb;
 	float glow = relief.b;
 	if (uFurry < 0.5) {
 		vec3 px = dFdx(vAt), py = dFdy(vAt);
-		vec2 ux = dFdx(vUv), uy = dFdy(vUv);
+		vec2 ux = dx, uy = dy;
 		vec3 a = cross(py, n), b = cross(n, px);
 		vec3 t = a * ux.x + b * uy.x, s = a * ux.y + b * uy.y;
 		float size = inversesqrt(max(dot(t, t), dot(s, s)) + 1e-20);
-		vec2 tilt = relief.xy * 2.0 - 1.0;
+		vec2 tilt = (relief.xy * 2.0 - 1.0) * fadeBetween(0.035, 0.008, max(length(px), length(py)));
+		spread += normalSpread(vec3(relief.xy, 0.0));
 		n = normalize(mat3(t * size, s * size, n) * vec3(tilt * 1.1, sqrt(max(1.0 - dot(tilt, tilt), 0.05))));
 	}
-	float ao = surface.r, rough = surface.g, metal = surface.b;
+	float ao = surface.r, rough = min(1.0, sqrt(surface.g * surface.g + spread)), metal = surface.b;
 	vec3 here = streetLight(vAt.xy, 4.0);
 	vec3 left = streetLight(vec2(-4.6, vAt.y + n.y * 2.0), 3.0), right = streetLight(vec2(4.6, vAt.y + n.y * 2.0), 3.0);
 	float l = clamp(0.35 - n.x * 0.75, 0.0, 1.0), r = clamp(0.35 + n.x * 0.75, 0.0, 1.0);
@@ -446,7 +488,7 @@ void main() {
 	float key = max((dot(n, uKeyFrom) + wrap) / (1.0 + wrap), 0.0) * shadowAt(vAt + n * 0.03);
 	light += uKey * key * mix(0.55, 1.0, ao);
 	vec3 lit = skin * light * (1.0 - 0.75 * metal);
-	float facing = max(dot(n, toEye), 0.0);
+	float facing = clamp(dot(n, toEye), 0.0, 1.0);
 	vec3 edge = mix(vec3(0.04), skin, metal);
 	edge += (1.0 - edge) * pow(1.0 - facing, 5.0) * (1.0 - rough);
 	lit += around(reflect(-toEye, n)) * edge * (1.0 - rough) * 1.3 * mix(0.5, 1.0, ao);
@@ -457,7 +499,7 @@ void main() {
 	lit += (uRim * 0.55 + (left * r + right * l) * 0.25) * rim * (uFurry > 0.5 ? skin * 1.5 + 0.1 : skin * 0.8 + 0.12) * mix(0.4, 1.0, ao);
 	lit += skin * glow * 2.6;
 	lit = mix(lit, (uFlash < 0.0 ? vec3(0.8, 1.7, 2.4) : vec3(2.2, 0.35, 0.5)) * (0.35 + skin), abs(uFlash));
-	color = vec4(fogged(lit, vAt, 1.0), 1.0);
+	color = vec4(fogged(lit, vAt, 1.0), cover);
 }`;
 
 export const DARK_FRAGMENT = 'void main() {}';
@@ -500,7 +542,7 @@ export const ROAD_FRAGMENT = `
 ${LIGHT}${SHADOW}${HASH}
 in vec3 vAt; in vec3 vNormal; in vec4 vClip;
 out vec4 color;
-float band(float x, float at, float half_, float soft) { return smoothstep(half_ + soft, half_, abs(x - at)); }
+float band(float x, float at, float half_, float soft) { return fadeBetween(half_ + soft, half_, abs(x - at)); }
 // Single-cell expanding ring wave for light raindrop ripples inside close wet puddles.
 vec2 rainRipple(vec2 p, float t) {
 	vec2 cell = floor(p), f = fract(p) - 0.5;
@@ -517,14 +559,15 @@ void main() {
 	float x = vAt.x, ax = abs(x);
 	bool walk = ax > 3.84;
 	float soft = fwidth(x) * 0.8 + 0.004, softY = fwidth(y) + 0.01;
-	float distFade = smoothstep(46.0, 11.0, vClip.w);
-	float detailAA = smoothstep(0.085, 0.016, soft) * distFade;
+	float distFade = fadeBetween(46.0, 11.0, vClip.w);
+	float grain = fadeBetween(0.145, 0.032, softY);
+	float detailAA = fadeBetween(0.085, 0.016, soft) * distFade * grain;
 	vec2 at = vec2(x, y) / 8.0;
 	vec4 relief = texture(uRoadRelief, at);
 	float puddle = clamp(max(textureLod(uRoadRelief, at, 4.5).z, textureLod(uRoadRelief, at * 0.37 + 0.31, 4.0).z * 0.85), 0.0, 1.0);
 	puddle = smoothstep(0.12, 0.88, puddle + (noise(vec2(x, y) * 7.0) - 0.5) * 0.18);
-	vec3 albedo = texture(uRoadColor, at).rgb * 0.62;
-	vec2 slope = (relief.xy * 2.0 - 1.0);
+	vec3 albedo = texture(uRoadColor, at, -0.16 * grain).rgb * 0.62;
+	vec2 slope = (relief.xy * 2.0 - 1.0) * mix(0.32, 1.0, grain);
 	vec3 glow = vec3(0);
 	if (walk) {
 		// Staggered sidewalk slabs with subtle per-tile height tilt, damp pooling and dark mortar joints.
@@ -535,7 +578,7 @@ void main() {
 		float tileTone = hash(sid);
 		albedo = mix(albedo * 0.34, albedo * (1.20 + 0.52 * tileTone) * vec3(1.02, 0.96, 1.06), joint);
 		vec2 slabTilt = (vec2(hash(sid + 11.0), hash(sid + 23.0)) - 0.5) * 0.16 * distFade;
-		float edgeBevel = smoothstep(0.06, 0.005, min(g.x, g.y)) * detailAA;
+		float edgeBevel = fadeBetween(0.06, 0.005, min(g.x, g.y)) * detailAA;
 		slope = slope * 0.58 + slabTilt + (f - 0.5) * 0.14 * edgeBevel;
 		float walkPool = smoothstep(0.42, 0.82, puddle + (tileTone - 0.5) * 0.25);
 		puddle = mix(puddle * 0.52, 0.82, walkPool * 0.65) * joint;
@@ -544,7 +587,7 @@ void main() {
 		if (guideMask > 0.001) {
 			float guideJoint = smoothstep(0.004, 0.018 + softY, abs(fract(y / 0.32) - 0.5) * 0.32);
 			float ribPhase = (ax - 4.145) / 0.0725;
-			float rib = smoothstep(0.32 + soft * 6.0, 0.16, abs(fract(ribPhase) - 0.5)) * detailAA;
+			float rib = fadeBetween(0.32 + soft * 6.0, 0.16, abs(fract(ribPhase) - 0.5)) * detailAA;
 			vec3 guideCol = vec3(0.40, 0.38, 0.33) * (0.86 + 0.22 * rib) * (0.62 + 0.38 * guideJoint);
 			albedo = mix(albedo, guideCol, guideMask);
 			slope.x += sin(ribPhase * 6.28318) * 0.24 * guideMask * detailAA;
@@ -555,7 +598,7 @@ void main() {
 		vec2 wLid = vec2(ax - 5.15, mod(y + sideShift, 21.0) - 10.5);
 		float wd = length(wLid);
 		if (wd < 0.38) {
-			float lidMask = smoothstep(0.38, 0.36 - soft, wd);
+			float lidMask = fadeBetween(0.38, 0.36 - soft, wd);
 			float ring = smoothstep(0.0, 0.025 + soft, abs(wd - 0.32));
 			float tread = sin(wLid.x * 54.0) * sin(wLid.y * 54.0) * detailAA;
 			vec3 iron = vec3(0.18, 0.19, 0.23) * (0.82 + 0.26 * smoothstep(-0.2, 0.35, tread)) * (0.55 + 0.45 * ring);
@@ -572,7 +615,7 @@ void main() {
 				vec2 lp = (fract(lCell) - 0.5 - (vec2(hash(lId + 7.0), hash(lId + 19.0)) - 0.5) * 0.65) * 0.72;
 				float ang = lh * 19.0;
 				vec2 rl = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * lp;
-				float leaf = smoothstep(0.042 + soft, 0.024, length(vec2(rl.x, rl.y * 2.1))) * detailAA;
+				float leaf = fadeBetween(0.042 + soft, 0.024, length(vec2(rl.x, rl.y * 2.1))) * detailAA;
 				vec3 leafCol = mix(vec3(0.24, 0.20, 0.12), vec3(0.32, 0.21, 0.11), fract(lh * 13.7));
 				albedo = mix(albedo, leafCol, leaf * 0.85);
 				puddle *= 1.0 - leaf * 0.45;
@@ -582,7 +625,7 @@ void main() {
 		if (ax < 4.02) {
 			float curbJoint = smoothstep(0.0, 0.026 + softY, abs(fract(y / 1.25) - 0.5) * 1.25);
 			float wear = noise(vec2(y * 7.0, ax * 28.0));
-			float grimeBand = smoothstep(3.96, 3.84, ax) * 0.26 + smoothstep(3.95, 4.02, ax) * 0.18;
+			float grimeBand = fadeBetween(3.96, 3.84, ax) * 0.26 + smoothstep(3.95, 4.02, ax) * 0.18;
 			albedo = vec3(0.35, 0.33, 0.40) * (0.76 + 0.38 * wear) * (0.52 + 0.48 * curbJoint) * (1.0 - grimeBand);
 			slope += vec2((wear - 0.5) * 0.24, (1.0 - curbJoint) * 0.18) * distFade;
 			puddle = 0.16 + grimeBand * 0.7;
@@ -590,7 +633,7 @@ void main() {
 	} else {
 		// Faint twin tire tracks down each of the three driving lanes without darkening the road.
 		float laneOff = abs(x - clamp(floor(x / 2.3 + 0.5), -1.0, 1.0) * 2.3);
-		float tracks = smoothstep(0.27, 0.05, abs(laneOff - 0.44));
+		float tracks = fadeBetween(0.27, 0.05, abs(laneOff - 0.44));
 		albedo *= 1.0 - 0.065 * tracks;
 		puddle = clamp(puddle + 0.11 * tracks, 0.0, 1.0);
 		// Sparse, low-contrast asphalt repair patches with slightly glossier tar seams.
@@ -600,8 +643,8 @@ void main() {
 			float px = (hash(vec2(pIdx, 17.0)) - 0.5) * 4.4;
 			vec2 pd = abs(vec2(x - px, mod(y, 23.0) - 11.5)) - vec2(0.55 + 0.35 * ph, 1.05 + 0.7 * fract(ph * 7.0));
 			float patchD = max(pd.x, pd.y);
-			float inPatch = smoothstep(0.04 + soft, -0.02, patchD);
-			float tarSeam = smoothstep(0.05 + soft, 0.01, abs(patchD)) * distFade;
+			float inPatch = fadeBetween(0.04 + soft, -0.02, patchD);
+			float tarSeam = fadeBetween(0.05 + soft, 0.01, abs(patchD)) * distFade;
 			albedo *= 1.0 - inPatch * 0.11 - tarSeam * 0.16;
 			puddle = max(puddle, tarSeam * 0.58);
 		}
@@ -611,7 +654,7 @@ void main() {
 		float rim = band(ax, 3.55, 0.04, soft);
 		albedo = mix(albedo, vec3(0.85), (dash + rim * 0.7) * worn);
 		glow += uLine * dash * worn * 0.62;
-		float stud = band(ax, 1.15, 0.05, soft) * smoothstep(softY, 0.0, abs(mod(y + 1.0, 6.0) - 3.0 - 2.55) - 0.10);
+		float stud = band(ax, 1.15, 0.05, soft) * fadeBetween(softY, 0.0, abs(mod(y + 1.0, 6.0) - 3.0 - 2.55) - 0.10);
 		// Gentle forward-flowing light wave along the lane studs to reinforce forward speed (< 1.1 Hz).
 		float studFlow = 0.88 + 0.18 * (0.5 + 0.5 * sin(y * 0.42 - uTime * 6.2));
 		glow += (x < 0.0 ? uEdgeA : uEdgeB) * stud * 0.9 * studFlow;
@@ -623,10 +666,10 @@ void main() {
 		if (ax > 3.57) {
 			float drainY = mod(y + (x < 0.0 ? 3.5 : 10.5), 14.0) - 7.0;
 			vec2 gd = abs(vec2(ax - 3.71, drainY)) - vec2(0.11, 0.30);
-			float inDrain = smoothstep(0.015 + soft, -0.005, max(gd.x, gd.y));
+			float inDrain = fadeBetween(0.015 + soft, -0.005, max(gd.x, gd.y));
 			if (inDrain > 0.001) {
 				float bars = smoothstep(-0.1, 0.25, sin(drainY * 62.0)) * detailAA;
-				float frame = smoothstep(0.025, 0.005, abs(max(gd.x, gd.y)));
+				float frame = fadeBetween(0.025, 0.005, abs(max(gd.x, gd.y)));
 				vec3 grateCol = mix(vec3(0.05, 0.05, 0.07), vec3(0.24, 0.25, 0.30), max(bars, frame));
 				albedo = mix(albedo, grateCol, inDrain);
 				puddle = mix(puddle, 0.22, inDrain);
@@ -643,7 +686,7 @@ void main() {
 		}
 	}
 	// Very light raindrop ripples inside close wet puddles, skipped in the mirror pass.
-	float rippleFade = smoothstep(20.0, 5.5, vClip.w) * smoothstep(0.35, 0.72, puddle) * detailAA * step(0.0, uMirror);
+	float rippleFade = fadeBetween(20.0, 5.5, vClip.w) * smoothstep(0.35, 0.72, puddle) * detailAA * step(0.0, uMirror);
 	if (rippleFade > 0.01) slope += rainRipple(vec2(x, y) * 2.0, uTime) * (0.16 * rippleFade);
 	vec3 n = normalize(vNormal + (vNormal.z > 0.5 ? vec3(-slope * mix(0.9, 0.25, puddle), 0.0) : vec3(0)));
 	vec3 toEye = normalize(uEye - vAt);
@@ -658,14 +701,14 @@ void main() {
 	// Slow shimmer on wet pavement neon reflections (< 1 Hz).
 	vec2 wobble = vec2(sin(y * 1.3 - uTime * 2.1 + x * 0.9), cos(y * 0.9 - uTime * 1.6)) * (0.0055 * near * puddle * step(0.0, uMirror));
 	vec2 shake_ = slope * vec2(0.10, 0.16) * near * mix(1.0, 0.35, puddle) + wobble;
-	float blur = mix(3.1, 0.5, smoothstep(0.1, 0.75, puddle)) + (walk ? 0.6 : 0.0);
+	float blur = 2.0 * normalSpread(n) + mix(3.1, 0.5, smoothstep(0.1, 0.75, puddle)) + (walk ? 0.6 : 0.0);
 	vec3 seen = vec3(0);
 	for (int i = 0; i < 4; i++) {
 		float t = (float(i) - 1.5) * 0.035 * (blur / 3.1);
 		seen += textureLod(uReflection, screen + shake_ + vec2(0.0, t), blur).rgb;
 	}
 	seen *= 0.25;
-	float facing = max(dot(n, toEye), 0.0);
+	float facing = clamp(dot(n, toEye), 0.0, 1.0);
 	float mirror = mix(0.26, 0.72, puddle) * (0.32 + 0.68 * pow(1.0 - facing, 2.2));
 	mirror *= 1.0 - 0.55 * uCalm;
 	if (walk) mirror *= 0.7;
@@ -675,7 +718,7 @@ void main() {
 		vec3 tube = x < 0.0 ? uEdgeA : uEdgeB;
 		// Subtle forward-flowing chase along the curb neon tube (< 1.1 Hz).
 		float curbFlow = 0.88 + 0.20 * (0.5 + 0.5 * sin(y * 0.48 - uTime * 6.8));
-		lit += mix(tube, vec3(1), 0.25) * smoothstep(0.052, 0.03, abs(vAt.z - 0.088)) * 2.8 * curbFlow;
+		lit += mix(tube, vec3(1), 0.25) * fadeBetween(0.052, 0.03, abs(vAt.z - 0.088)) * 2.8 * curbFlow;
 	}
 	lit += glow;
 	// The three lanes keep their light.
@@ -693,27 +736,27 @@ in vec2 vUv; out vec4 color;
 float strata(vec2 p) {
 	return noise(p) * 0.56 + noise(p * 2.03 + 17.1) * 0.28 + noise(p * 4.11 + 51.8) * 0.14;
 }
-// Impact bowls catch light on the rim opposite the shadowed inner slope.
+// Impact bowls catch crisp light on the sunlit rim opposite the shadowed inner slope.
 float crater(vec2 delta, float radius) {
 	vec2 p = delta / radius;
 	float r = length(p);
 	float sun = clamp(dot(p, vec2(0.52, 0.83)), -1.0, 1.0);
-	float rim = 1.0 - smoothstep(0.0, 0.31, abs(r - 1.0));
-	float bowl = 1.0 - smoothstep(0.6, 1.0, r);
-	return rim * (0.13 + sun * 0.15) - bowl * (0.10 + sun * 0.27);
+	float rim = 1.0 - smoothstep(0.0, 0.22, abs(r - 1.0));
+	float bowl = 1.0 - smoothstep(0.68, 1.0, r);
+	return rim * (0.15 + sun * 0.19) - bowl * (0.11 + sun * 0.30);
 }
 vec3 lunar(vec2 p, float r) {
 	float z = sqrt(max(0.0, 1.0 - r * r));
 	vec2 rock = p * (1.0 + 0.32 * (1.0 - z));
-	float fine = 0.64 * noise(rock * 13.0 + 7.9) + 0.36 * noise(rock * 34.0);
-	float basin = strata(rock * 3.7 + 2.3) + 0.25 * (fine - 0.5);
-	float sea = smoothstep(0.48, 0.66, basin);
+	float fine = 0.54 * noise(rock * 13.0 + 7.9) + 0.30 * noise(rock * 34.0) + 0.16 * noise(rock * 68.0 + 19.3);
+	float basin = strata(rock * 3.7 + 2.3) + 0.26 * (fine - 0.5);
+	float sea = smoothstep(0.47, 0.65, basin);
 	float relief = crater(p - vec2(0.31, 0.37), 0.105) + crater(p - vec2(0.46, 0.45), 0.048);
 	relief += crater(p - vec2(-0.49, 0.28), 0.078) + crater(p - vec2(-0.23, 0.71), 0.065);
 	relief += crater(p - vec2(0.18, -0.27), 0.13) + crater(p - vec2(-0.59, 0.18), 0.038);
-	float albedo = 0.91 - 0.37 * sea + 0.33 * (fine - 0.5) + relief;
+	float albedo = 0.92 - 0.39 * sea + 0.36 * (fine - 0.5) + relief;
 	vec3 stone = mix(vec3(1.0, 0.87, 0.79), uKey, 0.32);
-	return stone * albedo * (0.52 + 0.53 * z + 0.12 * p.y) + uHaze * 0.15;
+	return stone * albedo * (0.50 + 0.55 * z + 0.12 * p.y) + uHaze * 0.13;
 }
 // Work in angles so a distant roof stays put when the camera rolls.
 vec4 skyline(vec2 a, float k, float pixel) {
@@ -730,33 +773,37 @@ vec4 skyline(vec2 a, float k, float pixel) {
 	else if (style < 0.43) roof += pitch * 0.43 * sqrt(max(0.0, 1.0 - f * f));
 	else if (style < 0.66) roof += pitch * (0.55 * step(0.23, f) + 0.16 * step(0.25, x));
 	else roof += pitch * max(0.0, min(0.31, 0.65 - abs(x + 0.06) * 1.95));
-	float body = step(f, 1.0) * step(a.y, roof);
-	float mast = step(0.72, style) * step(abs(x + 0.06) * pitch, 0.00095) * step(a.y, h + pitch * 0.79);
-	// Split each rooftop at a vertical corner. Distant floors merge into the haze.
-	float side = smoothstep(-0.025, 0.025, x - 0.26 * (lot - 0.5));
+	float pxX = pixel / pitch;
+	float body = (1.0 - smoothstep(w - pxX * 0.75, w + pxX * 0.75, abs(x))) * (1.0 - smoothstep(roof - pixel * 0.75, roof + pixel * 0.75, a.y));
+	float mastHalf = max(0.00085, pixel * 0.55);
+	float mast = step(0.72, style) * (1.0 - smoothstep(mastHalf - pixel * 0.5, mastHalf + pixel * 0.5, abs(x + 0.06) * pitch)) * (1.0 - smoothstep(h + pitch * 0.79 - pixel * 0.75, h + pitch * 0.79 + pixel * 0.75, a.y));
+	// Split each rooftop at a sharp vertical corner. Distant floors merge into the haze.
+	float cornerW = max(pxX * 1.1, 0.004);
+	float side = smoothstep(-cornerW, cornerW, x - 0.26 * (lot - 0.5));
 	float depth = 1.0 - smoothstep(0.025, 0.18, a.y);
-	float face = mix(0.60, 1.21, side) * (0.91 + 0.18 * lot);
-	float cap = step(abs(x + 0.10), 0.083) * step(a.y, h + pitch * 0.44) * step(0.68, style);
+	float face = mix(0.56, 1.24, side) * (0.91 + 0.18 * lot);
+	float cap = step(0.68, style) * (1.0 - smoothstep(0.083 - pxX * 0.75, 0.083 + pxX * 0.75, abs(x + 0.10))) * (1.0 - smoothstep(h + pitch * 0.44 - pixel * 0.75, h + pitch * 0.44 + pixel * 0.75, a.y));
 	float mask = max(body, max(cap, mast));
 	float light = 0.0;
 	float deck = 0.0;
-	if (k > 0.5 && body > 0.0 && a.y < h - 0.0015) {
+	if (k > 0.5 && body > 0.01 && a.y < h - 0.0015) {
 		vec2 grid = vec2((x + 0.5) * (5.0 + floor(style * 3.0)), a.y * (166.0 - 36.0 * k));
 		vec2 footprint = pixel * vec2(8.0 / pitch, 166.0 - 36.0 * k);
 		vec2 cell = floor(grid);
 		vec2 center = abs(fract(grid) - 0.5);
 		float flatLight = hash(vec2(floor(cell.x * 0.5), cell.y) + key * 23.0);
-		float lit = smoothstep(0.54, 0.74, flatLight);
+		float lit = smoothstep(0.53, 0.73, flatLight);
 		vec2 size = vec2(0.24 + 0.12 * style, 0.26);
-		vec2 panes = 1.0 - smoothstep(size - footprint * 0.51, size + footprint * 0.51, center);
-		float resolve = 1.0 - smoothstep(0.31, 0.64, max(footprint.x, footprint.y));
+		vec2 panes = 1.0 - smoothstep(size - footprint * 0.42, size + footprint * 0.42, center);
+		float resolve = 1.0 - smoothstep(0.38, 0.78, max(footprint.x, footprint.y));
 		light = lit * panes.x * panes.y * resolve;
-		deck = smoothstep(0.29, 0.48, center.y) * resolve;
+		deck = smoothstep(0.29, 0.46, center.y) * resolve;
 	}
-	vec3 wall = mix(uHaze, uMiddle, 0.18 + 0.26 * k) * (1.05 - 0.30 * k) * face;
-	wall *= 1.0 - 0.16 * deck;
-	wall += uLow * (0.18 + depth * 0.27) + uKey * (0.081 - 0.035 * k);
-	wall += mix(uKey, uSignB, lot * 0.62) * light * (0.19 + 0.145 * k);
+	vec3 wall = mix(uHaze, uMiddle, 0.20 + 0.28 * k) * (1.04 - 0.30 * k) * face;
+	wall *= 1.0 - 0.18 * deck;
+	float crest = (1.0 - smoothstep(0.0, pixel * 2.1, abs(a.y - roof))) * body;
+	wall += uLow * (0.16 + depth * 0.25) + uKey * ((0.082 - 0.032 * k) + crest * (0.095 - 0.025 * k));
+	wall += mix(uKey, uSignB, lot * 0.62) * light * (0.22 + 0.17 * k);
 	float beacon = mast * step(h + pitch * 0.75, a.y) * smoothstep(0.64, 1.0, sin(uTime * 2.3 + id));
 	return vec4(wall + vec3(0.39, 0.055, 0.04) * beacon, mask);
 }
@@ -777,11 +824,12 @@ vec3 traffic(vec3 sky, vec2 a, float lane, float speed, float scale) {
 	return mix(sky, uMiddle * 0.55, body * 0.68) + lights * min(0.72, size * 0.58) * (0.44 + 0.56 * smoothstep(0.0, 0.052, abs(a.x)));
 }
 // Once per circuit the last train crosses the viaduct.
-vec3 rail(vec3 sky, vec2 a) {
+vec3 rail(vec3 sky, vec2 a, float pixel) {
 	float y = a.y - 0.093;
 	if (y < -0.04 || y > 0.024) return sky;
 	float post = abs(fract(a.x * 7.0 + 0.5) - 0.5);
-	float track = max(step(abs(y), 0.0019), step(y, 0.0) * step(0.481, post + max(y + 0.014, 0.0) * 2.0));
+	float beam = 1.0 - smoothstep(0.0019 - pixel * 0.6, 0.0019 + pixel * 0.6, abs(y));
+	float track = max(beam, step(y, 0.0) * step(0.481, post + max(y + 0.014, 0.0) * 2.0));
 	sky = mix(sky, uMiddle * 0.56, track * smoothstep(-0.04, -0.018, y) * 0.65);
 	// The light beneath the train follows its carriages.
 	float x = a.x - (mod(uTime + 2.0, 17.0) - 6.5) * 0.050;
@@ -803,14 +851,16 @@ void main() {
 	color = vec4(mix(uLow, uMiddle, smoothstep(-0.02, 0.24, up)), 1);
 	color.rgb = mix(color.rgb, uTop, smoothstep(0.16, 0.62, up));
 	vec2 a = vec2(atan(d.x, d.y) - uBend.x * 90.0, up);
+	float footprint = max(0.0001, max(fwidth(a.x), fwidth(a.y)));
 	vec2 s = a * 90.0; vec2 id = floor(s);
-	float star = (1.0 - smoothstep(0.0, 0.10, length(fract(s) - 0.5 - (vec2(hash(id), hash(id + 9.0)) - 0.5) * 0.7))) * step(0.93, hash(id + 4.0));
+	float starR = clamp(footprint * 115.0, 0.048, 0.105);
+	float star = (1.0 - smoothstep(0.0, starR, length(fract(s) - 0.5 - (vec2(hash(id), hash(id + 9.0)) - 0.5) * 0.7))) * step(0.93, hash(id + 4.0));
 	color.rgb += star * (0.4 + 0.6 * sin(uTime * 2.0 + hash(id) * 40.0)) * smoothstep(0.1, 0.4, up) * 0.9;
 	vec3 side = normalize(cross(uMoon, vec3(0, 0, 1))), over = cross(side, uMoon);
 	vec2 m = vec2(dot(d, side), dot(d, over)) / uMoonSize * step(0.0, dot(d, uMoon));
 	if (dot(d, uMoon) < 0.0) m = vec2(9.0);
 	float r = length(m);
-	float pixel = max(fwidth(r), 0.004);
+	float pixel = max(fwidth(r), 0.0014);
 	vec3 halo = mix(uKey, uHaze, 0.39);
 	color.rgb += halo * (0.24 * exp(-max(r - 1.0, 0.0) * 2.9) + 0.095 * exp(-abs(r - 1.0) * 20.0));
 	if (r < 1.0 + pixel) color.rgb = mix(lunar(m, r), color.rgb, smoothstep(1.0 - pixel, 1.0 + pixel, r));
@@ -836,7 +886,6 @@ void main() {
 	float shaft = 1.0 - smoothstep(0.0, 0.003 + max(beam.y, 0.0) * 0.13, offset);
 	color.rgb += mix(uKey, uSignB, 0.5) * shaft * 0.12 * smoothstep(0.08, 0.14, up) * (1.0 - smoothstep(0.15, 0.48, up));
 	color.rgb += halo * shaft * veil * depth * 0.15;
-	float footprint = max(0.0001, max(fwidth(a.x), fwidth(a.y)));
 	if (up < 0.21) {
 		for (int i = 0; i < 3; i++) {
 			float k = float(i);
@@ -848,8 +897,10 @@ void main() {
 		float span = abs(fract(a.x / 0.21 + 0.5) - 0.5);
 		float pier = abs(span - 0.31);
 		float cable = 0.101 + 0.060 * pow(min(1.0, span / 0.31), 2.0);
-		float bridge = step(pier, 0.012) * step(up, 0.169);
-		bridge = max(bridge, step(span, 0.31) * step(abs(up - cable), 0.0012));
+		float pierAA = max(footprint / 0.21, 0.0012);
+		float cableHalf = max(0.0011, footprint * 0.65);
+		float bridge = (1.0 - smoothstep(0.012 - pierAA, 0.012 + pierAA, pier)) * (1.0 - smoothstep(0.169 - footprint, 0.169 + footprint, up));
+		bridge = max(bridge, step(span, 0.31) * (1.0 - smoothstep(cableHalf - footprint * 0.5, cableHalf + footprint * 0.5, abs(up - cable))));
 		float hanger = step(0.90, fract(span * 35.0)) * step(span, 0.31) * step(up, cable) * step(0.094, up);
 		color.rgb = mix(color.rgb, uMiddle * 0.65, max(bridge, hanger * 0.62) * port * 0.88);
 	}
@@ -859,8 +910,11 @@ void main() {
 		vec2 flyby = vec2(a.x + (mod(uTime + 4.0, 13.0) - 6.5) * 0.32, up);
 		if (abs(flyby.x) < 0.07) color.rgb = traffic(color.rgb, flyby + vec2(0.165, 0.0), 0.201, 0.0, 1.5);
 	}
-	color.rgb = rail(color.rgb, a);
-	color.rgb = dusk(mix(color.rgb, uHaze * 1.35, 1.0 - smoothstep(-0.01, 0.089, up)));
+	color.rgb = rail(color.rgb, a, footprint);
+	vec3 finalSky = dusk(mix(color.rgb, uHaze * 1.24, 1.0 - smoothstep(-0.01, 0.086, up)));
+	// Static triangular-PDF perceptual dither prevents 8-bit dark-sky gradient banding without temporal shimmer.
+	float tri = hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + vec2(19.7, 37.3)) - 1.0;
+	color.rgb = max(vec3(0.0), finalSky + tri * max(vec3(0.00045), sqrt(max(finalSky, vec3(0.0))) * 0.0042));
 }`;
 
 export const TOWER_VERTEX = `
@@ -937,7 +991,10 @@ vec3 screenLight(vec2 uv, float seed) {
 	vec2 p = (floor(grid) + 0.5) / vec2(32, 54);
 	float ink = poster((p - vec2(0.5, 0.60)) * vec2(2.0, 3.4), page, t) * fade * step(0.25, p.y) * step(p.y, 0.91);
 	if (uv.y < 0.21 && uv.y > 0.08) ink = menu(vec2(uv.x * 19.0 + t * 1.8, (0.21 - uv.y) * 38.0)) * 0.68;
-	float scan = 1.0 - 0.18 * step(0.84, max(fract(grid.x), fract(grid.y))) * (1.0 - smoothstep(0.4, 1.0, vAt.y / 100.0));
+	vec2 gFw = max(fwidth(grid), vec2(1e-4));
+	vec2 led = 1.0 - smoothstep(0.42 - gFw * 0.5, 0.42 + gFw * 0.5, abs(fract(grid) - 0.5));
+	float resolve = 1.0 - smoothstep(0.32, 0.78, max(gFw.x, gFw.y));
+	float scan = mix(0.90, 0.80 + 0.20 * led.x * led.y, resolve);
 	vec3 light = mix(vTint.rgb, uKey, 0.34);
 	return (vTint.rgb * 0.11 + light * (0.10 + 0.84 * ink)) * scan;
 }
@@ -951,14 +1008,15 @@ void main() {
 	float across = min(u, span - u);
 	float cap = vSize.z - v;
 	float aa = max(0.001, max(fwidth(u), fwidth(v)));
-	vec3 wall = mix(uHaze * 0.31, uAmbient * 0.68, 0.44) * (0.75 + 0.3 * vSeed);
-	wall *= side ? 0.66 : 1.19;
+	vec3 wall = mix(uHaze * 0.29, uAmbient * 0.68, 0.46) * (0.75 + 0.3 * vSeed);
+	wall *= side ? 0.60 : 1.24;
 	vec3 lit = wall;
 	if (vNormal.z > 0.5) {
 		lit = wall * 1.28;
 	} else if (vPart > 0.5) {
 		// Louvred plant rooms, radio masts and banded water tanks.
-		if (vPart > 4.5) lit = wall * 1.42;\n\t\telse if (vPart > 3.5) {
+		if (vPart > 4.5) lit = wall * 1.42;
+		else if (vPart > 3.5) {
 			bool panel = vNormal.y < -0.5;
 			if (panel && across > 0.16 && cap > 0.16 && v > 0.16) {
 				vec2 uv = vec2(u / span, v / vSize.z);
@@ -977,19 +1035,21 @@ void main() {
 		float on = smoothstep(0.51, 0.61, group + 0.095 * sin(uTime * 0.41 + home * 27.0));
 		float close = 1.0 - smoothstep(54.0, 125.0, vAt.y);
 		vec2 edge = abs(f - vec2(0.50, 0.535)) - vec2(0.35 + office * 0.09, 0.275);
-		vec2 blur = vec2(0.30, 0.17) * aa;
+		vec2 blur = vec2(0.20, 0.11) * aa;
 		vec2 opening = 1.0 - smoothstep(-blur, blur, edge);
 		float pane = opening.x * opening.y * step(0.72, cap);
-		vec3 lamp = mix(uKey * vec3(0.79, 0.64, 0.49), mix(uKey, vTint.rgb, 0.45), step(0.44, floorLight));
-		lit *= 1.0 - 0.32 * step(f.y, 0.12);
-		pane *= 1.0 - smoothstep(0.38, 0.92, aa);
-		lit = mix(lit, wall * 0.39 + lamp * on * (0.22 + 0.37 * home) * (0.64 + 0.43 * f.y), pane);
+		vec3 lamp = mix(uKey * vec3(0.81, 0.65, 0.49), mix(uKey, vTint.rgb, 0.45), step(0.44, floorLight));
+		float floorLine = fadeBetween(0.12 + aa * 0.16, 0.12 - aa * 0.16, f.y) * (1.0 - smoothstep(0.35, 0.85, aa));
+		lit *= 1.0 - 0.34 * floorLine;
+		pane *= 1.0 - smoothstep(0.48, 1.08, aa);
+		lit = mix(lit, wall * 0.35 + lamp * on * (0.24 + 0.39 * home) * (0.64 + 0.43 * f.y), pane);
 		// A balcony casts a shadow below its slab. Fade the railings before they become specks.
 		if (office < 0.5 && close > 0.0 && cap > 0.9) {
-			float rail = step(0.31, f.y) * step(f.y, 0.36);
-			float slab = step(0.10, f.y) * step(f.y, 0.18);
-			lit = mix(lit, wall * (1.42 + 0.46 * slab), close * max(rail, slab));
-			lit *= 1.0 - close * 0.50 * step(f.y, 0.10);
+			float fw = aa * 0.16;
+			float rail = smoothstep(0.31 - fw, 0.31 + fw, f.y) * (1.0 - smoothstep(0.36 - fw, 0.36 + fw, f.y));
+			float slab = smoothstep(0.10 - fw, 0.10 + fw, f.y) * (1.0 - smoothstep(0.18 - fw, 0.18 + fw, f.y));
+			lit = mix(lit, wall * (1.44 + 0.46 * slab), close * max(rail, slab));
+			lit *= 1.0 - close * 0.50 * (1.0 - smoothstep(0.10 - fw, 0.10 + fw, f.y));
 		}
 		lit *= 0.64 + 0.36 * smoothstep(0.07, 0.58, cap);
 		if (cap < 0.19) lit = wall * 1.65;
@@ -1004,20 +1064,22 @@ void main() {
 		lit += vTint.rgb * (1.0 - smoothstep(6.0, 27.0, v)) * 0.068;
 	}
 	// Oblique light on a cornice and the edge nearest the moon.
-	float ridge = 1.0 - smoothstep(0.02, 0.21 + aa, across);
-	float trim = 1.0 - smoothstep(0.06, 0.28 + aa, cap);
-	float far = smoothstep(40.0, 205.0, vAt.y);
+	float ridge = 1.0 - smoothstep(0.02, 0.18 + aa, across);
+	float trim = 1.0 - smoothstep(0.05, 0.24 + aa, cap);
+	float far = smoothstep(42.0, 205.0, vAt.y);
 	float lightSide = 0.5 + dot(vNormal, vec3(-0.32, -0.20, 0.32));
 	if (vPart < 0.5) {
-		lit += mix(uHaze, uKey, 0.46) * (ridge * 0.16 + trim * 0.29) * lightSide;
+		lit += mix(uHaze, uKey, 0.48) * (ridge * 0.18 + trim * 0.33) * lightSide;
 		lit += mix(vTint.rgb, uLow, 0.61) * 0.14 * exp(-max(0.0, vAt.z - 8.0) * 0.13);
 	}
-	// Distance softens the contrast without washing out the entire facade.
-	vec3 air = mix(uHaze, uMiddle, 0.28) * (0.50 + 0.49 * far);
-	air += (uLow * 0.21 + uKey * 0.084) * (far + 0.24) * (0.64 + lightSide * 0.41);
-	float fog = 1.0 - exp(-max(0.0, length(vAt.xy - uEye.xy) - 12.0) * 0.0087);
-	if (vPart == 4.0) fog *= 0.69 + 0.31 * far;
-	color = vec4(dusk(mix(calm(lit), air, fog)), 1.0);
+	// Distance softens the contrast without washing out mid-ground towers.
+	vec3 air = mix(uHaze, uMiddle, 0.30) * (0.48 + 0.48 * far);
+	air += (uLow * 0.19 + uKey * 0.080) * (far + 0.22) * (0.64 + lightSide * 0.41);
+	float fog = min(0.86, 1.0 - exp(-max(0.0, length(vAt.xy - uEye.xy) - 22.0) * 0.0074));
+	if (vPart == 4.0) fog *= 0.65 + 0.31 * far;
+	vec3 finalTower = dusk(mix(calm(lit), air, fog));
+	float tri = hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + vec2(19.7, 37.3)) - 1.0;
+	color = vec4(max(vec3(0.0), finalTower + tri * max(vec3(0.00045), sqrt(max(finalTower, vec3(0.0))) * 0.0042)), 1.0);
 }`;
 
 export const SPRITE_VERTEX = `
@@ -1060,79 +1122,116 @@ out vec4 color;
 void main() {
 	float r = length(vUv);
 	float a;
-	if (vKind < 0.5) a = pow(max(1.0 - r, 0.0), 1.6);                                   // spark
-	else if (vKind < 1.5) a = smoothstep(1.0, 0.0, r) * 0.5;                            // puff
-	else if (vKind < 3.5) a = smoothstep(1.0, 0.0, abs(vUv.x)) * smoothstep(1.0, 0.2, abs(vUv.y)); // streak
-	else if (vKind < 8.5) {
-		// Painted on the road: arrows on, arrows back or a cross before a hazard; arrows to the left or right where he should throw.
+	if (vKind < 0.5) {
+		// Pinpoint hot spark core with zero-clipped halo so bright hits stay crisp without washing out hazards.
+		float t = fadeBetween(0.96, 0.0, r);
+		a = t * t * (0.28 + 0.72 * t * t);
+	} else if (vKind < 1.5) {
+		// Soft vapor puff fading cleanly to zero before the quad edge.
+		float t = fadeBetween(0.96, 0.0, r);
+		a = t * t * 0.44;
+	} else if (vKind < 3.5) {
+		// Derivative-filtered streak spine stays crisp across resolutions with tapered ends.
+		float fwX = max(fwidth(vUv.x), 0.04);
+		float fwY = max(fwidth(vUv.y), 0.04);
+		float core = fadeBetween(0.32 + fwX, 0.0, abs(vUv.x));
+		float glow = fadeBetween(0.96, 0.0, abs(vUv.x));
+		float ends = fadeBetween(0.98, max(0.18, 0.98 - fwY * 2.4), abs(vUv.y));
+		a = (core * 0.72 + glow * glow * 0.28) * ends;
+	} else if (vKind < 8.5) {
+		// Painted on the road: derivative-antialiased chevrons, hazard cross and throw-side arrows.
 		vec2 q = abs(vUv);
-		float run = vUv.y + (vKind < 4.5 ? q.x : -q.x) * 0.55;
-		float line = vKind > 5.5 ? abs(q.x - q.y) : abs(fract(run * 1.1 - uTime * (vKind < 4.5 ? 1.6 : -1.6)) - 0.5);
-		if (vKind > 6.5) line = abs(fract(((vKind > 7.5 ? vUv.x : -vUv.x) + q.y * 0.55) * 1.1 - uTime * 1.6) - 0.5);
-		a = smoothstep(0.2, 0.13, line) * smoothstep(1.0, 0.86, max(q.x, q.y));
+		float line, fw;
+		if (vKind > 6.5) {
+			float arg = ((vKind > 7.5 ? vUv.x : -vUv.x) + q.y * 0.55) * 1.1 - uTime * 1.6;
+			line = abs(fract(arg) - 0.5);
+			fw = clamp(fwidth(arg) * 1.1, 0.008, 0.08);
+		} else if (vKind > 5.5) {
+			line = abs(q.x - q.y);
+			fw = clamp(fwidth(line) * 1.1, 0.008, 0.08);
+		} else {
+			float arg = (vUv.y + (vKind < 4.5 ? q.x : -q.x) * 0.55) * 1.1 - uTime * (vKind < 4.5 ? 1.6 : -1.6);
+			line = abs(fract(arg) - 0.5);
+			fw = clamp(fwidth(arg) * 1.1, 0.008, 0.08);
+		}
+		float edgeFw = clamp(max(fwidth(q.x), fwidth(q.y)) * 1.2, 0.012, 0.10);
+		float core = fadeBetween(0.165 + fw, 0.165 - fw, line);
+		float rim = fadeBetween(0.23 + fw, 0.15, line) * 0.20;
+		a = (core + rim) * fadeBetween(0.98, 0.98 - edgeFw * 2.4, max(q.x, q.y));
 	} else if (vKind < 9.5) {
 		// Fine chamfered corner brackets matching the HUD; vParam=1 locks a crisp perimeter on the perfect beat.
 		vec2 q = abs(vUv);
 		float d = max(max(q.x, q.y) - 0.88, (q.x + q.y - 1.48) * 0.7071068);
-		float fw = max(fwidth(d), 0.012);
-		float core = smoothstep(mix(0.022, 0.03, vParam) + fw, 0.005, abs(d));
-		float halo = exp(-abs(d) * 18.0) * mix(0.24, 0.34, vParam);
-		float corners = smoothstep(0.32, 0.39, min(q.x, q.y));
+		float fw = max(fwidth(d), 0.006);
+		float core = fadeBetween(mix(0.022, 0.03, vParam) + fw, 0.004, abs(d));
+		float halo = exp(-abs(d) * 19.0) * mix(0.22, 0.30, vParam);
+		float corners = smoothstep(0.32, 0.38, min(q.x, q.y));
 		float mask = mix(corners, 0.48 + 0.52 * corners, vParam);
-		a = (core + halo) * mask * smoothstep(1.0, 0.94, max(q.x, q.y));
+		a = (core + halo) * mask * fadeBetween(0.98, 0.93, max(q.x, q.y));
 	} else if (vKind < 10.5) {
-		// Crescent moon for the moon-window stall.
-		a = smoothstep(0.76, 0.62, r) * smoothstep(0.48, 0.64, length(vUv - vec2(0.28, 0.18)));
+		// Crescent moon for the moon-window stall with derivative-antialiased horns.
+		float fw = clamp(fwidth(r) * 1.25, 0.012, 0.08);
+		float cut = length(vUv - vec2(0.28, 0.18));
+		a = fadeBetween(0.74 + fw, 0.74 - fw, r) * smoothstep(0.55 - fw, 0.55 + fw, cut);
 	} else if (vKind < 11.5) {
 		// Four-point sparkle star for the moon window and pagoda chimes.
 		vec2 q = abs(vUv);
-		float flare = max(smoothstep(0.18, 0.0, q.x) * smoothstep(0.95, 0.05, q.y), smoothstep(0.18, 0.0, q.y) * smoothstep(0.95, 0.05, q.x));
-		a = max(flare, smoothstep(0.36, 0.0, r));
+		float fw = clamp(max(fwidth(q.x), fwidth(q.y)) * 1.2, 0.012, 0.08);
+		float flare = max(
+			fadeBetween(0.14 + fw, 0.0, q.x) * fadeBetween(0.94, 0.06, q.y),
+			fadeBetween(0.14 + fw, 0.0, q.y) * fadeBetween(0.94, 0.06, q.x));
+		a = max(flare, fadeBetween(0.30 + fw, 0.0, r)) * fadeBetween(0.98, 0.88, r);
 	} else if (vKind < 12.5) {
 		// Slender tilted leaf for the birdhouse stall.
 		vec2 p = mat2(0.8, -0.6, 0.6, 0.8) * vUv;
-		a = smoothstep(0.12, -0.08, length(vec2(p.x * 1.15, p.y * 2.1)) - 0.82) * (0.75 + 0.25 * smoothstep(0.12, 0.0, abs(p.y)));
+		float d = length(vec2(p.x * 1.15, p.y * 2.1)) - 0.82;
+		float fw = clamp(fwidth(d) * 1.25, 0.018, 0.12);
+		a = fadeBetween(fw, -fw, d) * (0.76 + 0.24 * fadeBetween(0.10, 0.0, abs(p.y)));
 	} else if (vKind < 13.5) {
 		// Crisp square pixel block for the arcade cabinet.
 		vec2 q = abs(vUv);
-		a = smoothstep(0.76, 0.64, max(q.x, q.y));
+		float fw = clamp(max(fwidth(q.x), fwidth(q.y)) * 1.2, 0.01, 0.07);
+		a = fadeBetween(0.72 + fw, 0.72 - fw, max(q.x, q.y));
 	} else if (vKind < 14.5) {
 		// Envelope with the dark fold of its flap, for the letterbox.
 		vec2 q = abs(vUv);
-		float body = smoothstep(0.82, 0.72, q.x) * smoothstep(0.58, 0.48, q.y);
-		float flap = smoothstep(0.08, 0.02, abs(vUv.y + 0.08 - q.x * 0.75));
-		a = body * (1.0 - 0.65 * flap);
+		float fw = clamp(max(fwidth(q.x), fwidth(q.y)) * 1.2, 0.01, 0.07);
+		float body = fadeBetween(0.78 + fw, 0.78 - fw, q.x) * fadeBetween(0.54 + fw, 0.54 - fw, q.y);
+		float crease = abs(vUv.y + 0.08 - q.x * 0.75);
+		float flap = fadeBetween(0.055 + fw, 0.015, crease);
+		a = body * (1.0 - 0.68 * flap);
 	} else if (vKind < 15.5) {
 		// Glossy boba pearl for the milk-tea stall.
-		a = smoothstep(0.78, 0.60, r) * (0.55 + 0.45 * smoothstep(0.28, 0.05, length(vUv - vec2(-0.22, 0.24))));
+		float fw = clamp(fwidth(r) * 1.25, 0.012, 0.08);
+		a = fadeBetween(0.74 + fw, 0.74 - fw, r) * (0.56 + 0.44 * fadeBetween(0.24 + fw, 0.04, length(vUv - vec2(-0.22, 0.24))));
 	} else if (vKind < 16.5 && vParam < 0.5) {
 		// Turbo smash target: four clean chamfered corners, the hazard's face left clear.
 		vec2 q = abs(vUv);
 		float d = max(max(q.x, q.y) - 0.88, (q.x + q.y - 1.6) * 0.7071068);
-		float fw = max(fwidth(d), 0.011);
-		a = (smoothstep(0.034 + fw, 0.012, abs(d)) + exp(-abs(d) * 20.0) * 0.22) * smoothstep(0.42, 0.46, min(q.x, q.y)) * smoothstep(1.0, 0.94, max(q.x, q.y));
+		float fw = max(fwidth(d), 0.006);
+		a = (fadeBetween(0.032 + fw, 0.010, abs(d)) + exp(-abs(d) * 20.0) * 0.20) * smoothstep(0.42, 0.46, min(q.x, q.y)) * fadeBetween(0.98, 0.93, max(q.x, q.y));
 	} else if (vKind < 16.5) {
 		// Downward double neon chevron hovering above the next smashable hazard.
 		float c1 = abs(vUv.y + 0.16 - abs(vUv.x) * 0.82);
 		float c2 = abs(vUv.y - 0.34 - abs(vUv.x) * 0.82);
 		float ch = min(c1, c2);
-		float fw = max(fwidth(ch), 0.014);
-		a = (smoothstep(0.055 + fw, 0.012, ch) + exp(-ch * 14.0) * 0.22) * smoothstep(0.78, 0.64, abs(vUv.x)) * smoothstep(0.95, 0.80, abs(vUv.y));
+		float fw = max(fwidth(ch), 0.008);
+		a = (fadeBetween(0.052 + fw, 0.010, ch) + exp(-ch * 14.0) * 0.20) * fadeBetween(0.78, 0.64, abs(vUv.x)) * fadeBetween(0.95, 0.80, abs(vUv.y));
 	} else if (vKind < 17.5) {
 		// Soft curling steam and far horizontal mist bands tinted by nearby neon (vParam carries a per-wisp phase).
 		float drift = vParam * 6.28318 + uTime * 0.9;
 		vec2 w = vUv + vec2(sin(vUv.y * 2.8 + drift) * 0.14, cos(vUv.x * 2.4 - drift * 0.7) * 0.08);
-		float core = 1.0 - smoothstep(0.0, 1.0, length(w * vec2(1.0, 1.15)));
+		float core = 1.0 - smoothstep(0.0, 0.96, length(w * vec2(1.0, 1.15)));
 		float wisp = 0.72 + 0.28 * sin(w.x * 4.2 + drift) * cos(w.y * 3.6 - drift * 0.6);
-		a = core * core * wisp * 0.42;
+		a = core * core * wisp * fadeBetween(0.98, 0.78, r) * 0.40;
 	} else {
 		// Faint downward volumetric light cone under street lamps and large storefront signs.
 		float drop = clamp(0.5 - vUv.y * 0.5, 0.0, 1.0);
-		float spread = 0.18 + drop * 0.76;
+		float spread = 0.18 + drop * 0.74;
 		float side = 1.0 - smoothstep(0.0, spread, abs(vUv.x));
 		float topSoft = smoothstep(0.0, 0.14, drop);
-		float tailFade = 1.0 - smoothstep(0.22, 1.0, drop);
-		a = side * side * topSoft * tailFade * 0.36;
+		float tailFade = 1.0 - smoothstep(0.22, 0.98, drop);
+		a = side * side * topSoft * tailFade * fadeBetween(0.98, 0.86, abs(vUv.x)) * 0.32;
 	}
 	color = vec4(vTint.rgb * vTint.a * a, 0.0);
 }`;
@@ -1169,14 +1268,14 @@ void main() {
 	float r = length(out_ * vec2(uAspect, 1.0));
 	// Speed smears the street, never the pup: he keeps an oval of sharp picture round him.
 	float beside = length((vUv - uKeep.xy) / uKeep.zw);
-	float pull = uRush * smoothstep(0.32, 1.05, r) * 0.085 * smoothstep(0.85, 1.5, beside);
+	float pull = uRush * smoothstep(0.5, 1.15, r) * 0.045 * smoothstep(0.85, 1.5, beside);
 	vec3 sum = vec3(0);
-	float split = 0.0011 * smoothstep(0.3, 1.0, r) * (1.0 + uRush * 2.0);
-	if (pull > 0.001) {
-		float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-		for (int i = 0; i < 7; i++) sum += texture(uPicture, vUv - out_ * pull * (float(i) + jitter) / 7.0).rgb;
-		sum /= 7.0;
-	} else sum = vec3(texture(uPicture, vUv + out_ * split).r, texture(uPicture, vUv).g, texture(uPicture, vUv - out_ * split).b);
+	if (pull > 0.0005) {
+		// So many steps, about two points apart, that no dots are left for the sharpening to find.
+		float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+		for (int i = 0; i < 24; i++) sum += texture(uPicture, vUv - out_ * pull * (float(i) + jitter) / 24.0).rgb;
+		sum /= 24.0;
+	} else sum = texture(uPicture, vUv).rgb;
 	sum += texture(uBloom, vUv).rgb * 0.105;
 	sum *= uBright * (1.0 - 0.3 * smoothstep(0.5, 1.3, r));
 	vec3 c = film(sum);
@@ -1185,7 +1284,54 @@ void main() {
 	float lum = dot(c, vec3(0.3, 0.55, 0.15));
 	c *= 1.0 - 0.09 * (1.0 - smoothstep(0.04, 0.34, lum));
 	c = mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 1.12);
-	c += uTint;
-	c += (fract(sin(dot(gl_FragCoord.xy + uTime, vec2(41.3, 289.1))) * 29871.3) - 0.5) * 0.018;
+	c = clamp(c + uTint, 0.0, 1.0);
+	color = vec4(c, dot(c, vec3(0.3, 0.55, 0.15))); // how light it is, for the next pass
+}`;
+
+/**
+ * Edges again, on the finished picture. Neon is so bright that the samples of its rim average out to plain white: only
+ * here can its steps be seen. Follows an edge both ways to its ends, and moves each point as far as the true line would.
+ */
+export const SMOOTH_FRAGMENT = `
+in vec2 vUv; out vec4 color;
+float light(vec2 o) { return textureLod(uPicture, vUv + o * uTexel, 0.0).a; }
+const float STEPS[8] = float[](1.0, 1.5, 2.0, 2.0, 2.0, 3.0, 4.0, 8.0);
+void main() {
+	float m = light(vec2(0)), n = light(vec2(0, 1)), s = light(vec2(0, -1)), e = light(vec2(1, 0)), w = light(vec2(-1, 0));
+	float high = max(m, max(max(n, s), max(e, w))), range = high - min(m, min(min(n, s), min(e, w)));
+	color = vec4(textureLod(uPicture, vUv, 0.0).rgb, 1.0);
+	if (range < max(0.05, high * 0.12)) return;
+	float ne = light(vec2(1, 1)), nw = light(vec2(-1, 1)), se = light(vec2(1, -1)), sw = light(vec2(-1, -1));
+	bool level = abs(n + s - 2.0 * m) * 2.0 + abs(ne + se - 2.0 * e) + abs(nw + sw - 2.0 * w) >= abs(e + w - 2.0 * m) * 2.0 + abs(ne + nw - 2.0 * n) + abs(se + sw - 2.0 * s);
+	float back = level ? s : w, front = level ? n : e;
+	float side = abs(back - m) >= abs(front - m) ? -1.0 : 1.0;
+	float beyond = side < 0.0 ? back : front, middle = (m + beyond) * 0.5, least = abs(beyond - m) * 0.25;
+	vec2 over = level ? vec2(0, side) : vec2(side, 0), along = level ? vec2(1, 0) : vec2(0, 1);
+	vec2 way = vec2(0), end = vec2(0);
+	bvec2 found = bvec2(false);
+	for (int i = 0; i < 8 && !all(found); i++) {
+		if (!found.x) { way.x += STEPS[i]; end.x = light(over * 0.5 - along * way.x) - middle; found.x = abs(end.x) >= least; }
+		if (!found.y) { way.y += STEPS[i]; end.y = light(over * 0.5 + along * way.y) - middle; found.y = abs(end.y) >= least; }
+	}
+	float ending = way.x < way.y ? end.x : end.y;
+	float shift = (ending < 0.0) != (m < middle) ? 0.5 - min(way.x, way.y) / (way.x + way.y) : 0.0;
+	// A lone bright point, such as rain or a far window, gives way to its neighbours a little.
+	float lone = smoothstep(0.0, 1.0, abs((2.0 * (n + s + e + w) + ne + nw + se + sw) / 12.0 - m) / range);
+	color = vec4(textureLod(uPicture, vUv + over * max(shift, lone * lone * 0.4) * uTexel, 0.0).rgb, 1.0);
+}`;
+
+/** To the size of the screen, and crisp: more where the picture is soft, less where it already has contrast. */
+export const SHOW_FRAGMENT = `
+in vec2 vUv; out vec4 color;
+vec3 take(vec2 o) { return textureLod(uPicture, vUv + o, 0.0).rgb; }
+void main() {
+	vec2 reach = max(uPixel - uTexel, 0.0) * 0.5;
+	vec3 c = (take(reach) + take(-reach) + take(vec2(reach.x, -reach.y)) + take(vec2(-reach.x, reach.y))) * 0.25;
+	vec2 next = max(uPixel, uTexel);
+	vec3 n = take(vec2(0, next.y)), s = take(vec2(0, -next.y)), e = take(vec2(next.x, 0)), w = take(vec2(-next.x, 0));
+	vec3 low = min(c, min(min(n, s), min(e, w))), high = max(c, max(max(n, s), max(e, w)));
+	vec3 much = sqrt(clamp(min(low, 1.0 - high) / max(high, 0.001), 0.0, 1.0)) * -0.13;
+	c = clamp((c + (n + s + e + w) * much) / (1.0 + 4.0 * much), 0.0, 1.0);
+	c += (fract(sin(dot(gl_FragCoord.xy + uTime, vec2(41.3, 289.1))) * 29871.3) - 0.5) * 0.010; // no bands in the dark
 	color = vec4(c, 1.0);
 }`;

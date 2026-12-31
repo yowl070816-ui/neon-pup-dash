@@ -18,7 +18,15 @@ const WARM_WHITE = [1, 0.97, 0.89];
 const LILAC = [0.8, 0.7, 1];
 
 export function createSparks() {
-	return { bits: [], words: [], boxes: [], trail: [], arcs: [] };
+	return { bits: [], words: [], boxes: [], trail: [], arcs: [], seed: 1 };
+}
+
+/** Deterministic unit float [0, 1) keyed off the spark counter so visual bursts reproduce identically across runs. */
+function unit(sparks) {
+	sparks.seed = (sparks.seed + 1) | 0;
+	let h = Math.imul(sparks.seed ^ 0x9e3779b9, 0x85ebca6b);
+	h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+	return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 export function add(sparks, bit) {
@@ -37,7 +45,7 @@ function shock(sparks, run, hit, many) {
 			const [a, b] = path[i - 1], [c, d] = path[i];
 			const edge = { x: run.x, a: sx * a, b: sy * b, dx: sx * (c - a), dy: sy * (d - b), reach };
 			add(sparks, { edge, x: run.x + edge.a * 0.6, y: 0.55 + edge.b, z: 0.075, kind: STREAK,
-				life, size: hit ? 0.09 : 0.065, color: i === 2 ? WHITE : FEATHER, power: hit ? 4 : 2.4, streak: 1 });
+				life, size: hit ? 0.085 : 0.062, color: i === 2 ? WHITE : FEATHER, power: hit ? 3.2 : 2.2, streak: 1 });
 		}
 	}
 	const count = hit ? 20 + 3 * Math.min(4, many) : 14;
@@ -47,7 +55,7 @@ function shock(sparks, run, hit, many) {
 		add(sparks, {
 			x: run.x + side * 0.54, y: 0.4 + spread, z: 0.12, kind: STREAK, life: life + 0.09 * spread,
 			vx: side * (hit ? 6 + i % 6 : 1.6), vy: run.speed * 0.48 + spread * 5, vz: hit ? 1.3 + i % 4 : 5 + i % 5,
-			gravity: hit ? 19 : 6, streak: 0.022, size: 0.037, grow: -0.05, power: 3.6, color: i % 3 ? FEATHER : WHITE,
+			gravity: hit ? 19 : 6, streak: 0.022, size: 0.034, grow: -0.05, power: 3.1, color: i % 3 ? FEATHER : WHITE,
 		});
 	}
 }
@@ -62,12 +70,12 @@ export function strikeGround(sparks, run, many) {
 
 export function burst(sparks, [x, y, z], count, color, power = 5, options = {}) {
 	for (let i = 0; i < count; i++) {
-		const turn = Math.random() * Math.PI * 2;
-		const rise = Math.random() * 1.6 - 0.35;
-		const speed = power * (0.3 + Math.random() * 0.8);
+		const turn = unit(sparks) * Math.PI * 2;
+		const rise = unit(sparks) * 1.6 - 0.35;
+		const speed = power * (0.3 + unit(sparks) * 0.8);
 		add(sparks, {
 			x, y, z, vx: Math.cos(turn) * speed, vy: Math.sin(turn) * speed + (options.ahead ?? 0), vz: rise * speed,
-			life: 0.35 + Math.random() * 0.55, size: 0.025 + Math.random() * 0.045, gravity: 11, drag: 1.4, color, power: 5, ...options.bit,
+			life: 0.35 + unit(sparks) * 0.55, size: 0.024 + unit(sparks) * 0.042, gravity: 11, drag: 1.4, color, power: 3.8, ...options.bit,
 		});
 	}
 }
@@ -84,77 +92,77 @@ export function celebrateStall(sparks, stall, [x, y, z], side, mint, perfect) {
 		for (let i = 0; i < Math.round(count * more); i++) {
 			const piece = make(i);
 			const from = {
-				x: side * Math.max(3.15, Math.abs(x) + (Math.random() - 0.5) * 0.55),
-				y: y + (Math.random() - 0.5) * 0.5,
-				z: (piece.z ?? z) + (Math.random() - 0.5) * 0.45,
+				x: side * Math.max(3.15, Math.abs(x) + (unit(sparks) - 0.5) * 0.55),
+				y: y + (unit(sparks) - 0.5) * 0.5,
+				z: (piece.z ?? z) + (unit(sparks) - 0.5) * 0.45,
 			};
 			// Tag each piece with `curb: side` so stepSparks keeps it outside |x| >= 3.05 and fades it near the camera.
-			add(sparks, { ...piece, ...from, curb: side, streak: 0, size: piece.size * 1.35, power: piece.power * (piece.kind === PUFF ? 0.5 : 0.55) });
+			add(sparks, { ...piece, ...from, curb: side, streak: 0, size: piece.size * 1.35, power: piece.power * (piece.kind === PUFF ? 0.48 : 0.55) });
 		}
 	};
 	// Crisp window hit pop + brief spring-open of the aiming frame, both anchored to the stall kerb.
-	add(sparks, { x, y, z, curb: side, streak: 0, kind: AIM_FRAME, turn: -side * 0.6, color: mint, size: 0.78, grow: 1.5, life: 0.28, power: 3.4 });
-	add(sparks, { x: x - side * 0.3, y: y - 0.25, z: z - 0.42, curb: side, streak: 0, kind: SPARK, color: WHITE, size: perfect ? 0.24 : 0.18, grow: 0.8, life: 0.12, power: 2.4 }); // on the snack, below the owl's face
+	add(sparks, { x, y, z, curb: side, streak: 0, kind: AIM_FRAME, turn: -side * 0.6, color: mint, size: 0.78, grow: 1.5, life: 0.28, power: 2.9 });
+	add(sparks, { x: x - side * 0.3, y: y - 0.25, z: z - 0.42, curb: side, streak: 0, kind: SPARK, color: WHITE, size: perfect ? 0.22 : 0.17, grow: 0.75, life: 0.12, power: 2.1 }); // on the snack, below the owl's face
 	for (let i = 0; i < (perfect ? 8 : 5); i++) {
-		const turn = (i / (perfect ? 8 : 5)) * Math.PI * 2 + Math.random() * 0.3;
+		const turn = (i / (perfect ? 8 : 5)) * Math.PI * 2 + unit(sparks) * 0.3;
 		const speed = perfect ? 3.8 : 2.9;
 		add(sparks, {
 			x: x - side * 0.3, y: y - 0.25, z: z - 0.08, curb: side,
 			vx: Math.cos(turn) * speed * 0.5 + side * 0.4, vy: Math.sin(turn) * speed * 0.3, vz: Math.sin(turn) * speed * 0.8 + 0.6,
-			color: i % 2 ? WHITE : mint, kind: STREAK, size: 0.042, streak: 0.055, drag: 5, life: 0.18, power: 4,
+			color: i % 2 ? WHITE : mint, kind: STREAK, size: 0.04, streak: 0.055, drag: 5, life: 0.18, power: 3.3,
 		});
 	}
 	// Start the themed pieces just in front of the stall window, still well outside the lane edge.
 	x -= side * 0.48;
 	y -= 0.42;
 	const spread = (speed) => {
-		const turn = Math.random() * Math.PI * 2;
+		const turn = unit(sparks) * Math.PI * 2;
 		return [Math.cos(turn) * speed * 0.45 + side * speed * 0.22, Math.sin(turn) * speed * 0.45];
 	};
 	if (stall === 'window') {
 		emit(1.3, (i) => {
 			const [vx, vy] = spread(1.2);
-			return { z: z + 0.32, vx, vy, vz: 1.9 + Math.random() * 0.8, kind: MOON, color: i % 2 ? LILAC : WHITE, size: 0.11 + Math.random() * 0.03, drag: 1.8, life: 0.65, power: 2.2 };
+			return { z: z + 0.32, vx, vy, vz: 1.9 + unit(sparks) * 0.8, kind: MOON, color: i % 2 ? LILAC : WHITE, size: 0.11 + unit(sparks) * 0.03, drag: 1.8, life: 0.65, power: 2.2 };
 		});
 		emit(6, (i) => {
 			const [vx, vy] = spread(2.0);
-			return { z: z + 0.2, vx, vy, vz: 1.4 + Math.random() * 1.8, kind: STAR, color: i % 2 ? mint : WHITE, size: 0.07 + Math.random() * 0.035, drag: 2.0, life: 0.58, power: 2.4 };
+			return { z: z + 0.2, vx, vy, vz: 1.4 + unit(sparks) * 1.8, kind: STAR, color: i % 2 ? mint : WHITE, size: 0.07 + unit(sparks) * 0.035, drag: 2.0, life: 0.58, power: 2.4 };
 		});
 	} else if (stall === 'noodles') {
 		emit(7, (i) => ({
 			z: z + 0.45,
-			vx: (Math.random() - 0.5) * 0.65 + side * 0.15, vy: (Math.random() - 0.5) * 0.4, vz: 1.7 + Math.random() * 1.2,
-			kind: PUFF, color: i % 3 ? WHITE : mint, size: 0.12 + Math.random() * 0.06, grow: 0.28, drag: 1.6, life: 0.68, power: 0.9,
+			vx: (unit(sparks) - 0.5) * 0.65 + side * 0.15, vy: (unit(sparks) - 0.5) * 0.4, vz: 1.7 + unit(sparks) * 1.2,
+			kind: PUFF, color: i % 3 ? WHITE : mint, size: 0.12 + unit(sparks) * 0.06, grow: 0.28, drag: 1.6, life: 0.68, power: 0.9,
 		}));
 	} else if (stall === 'nest') {
 		emit(8, (i) => {
 			const [vx, vy] = spread(1.8);
-			return { z: z + 0.25, vx, vy, vz: 1.4 + Math.random() * 1.3, kind: LEAF, color: i % 3 ? mint : WHITE, size: 0.09 + Math.random() * 0.035, gravity: 2.2, drag: 2.6, life: 0.72, power: 2.1 };
+			return { z: z + 0.25, vx, vy, vz: 1.4 + unit(sparks) * 1.3, kind: LEAF, color: i % 3 ? mint : WHITE, size: 0.09 + unit(sparks) * 0.035, gravity: 2.2, drag: 2.6, life: 0.72, power: 2.1 };
 		});
 	} else if (stall === 'tea') {
 		emit(9, (i) => {
 			const [vx, vy] = spread(1.7);
-			return { z: z + 0.4, vx, vy, vz: 2.7 + Math.random() * 1.6, kind: PEARL, color: i % 3 === 0 ? mint : i % 2 ? LILAC : WHITE, size: 0.07 + Math.random() * 0.025, gravity: 11, drag: 1.2, life: 0.64, power: 2.1 };
+			return { z: z + 0.4, vx, vy, vz: 2.7 + unit(sparks) * 1.6, kind: PEARL, color: i % 3 === 0 ? mint : i % 2 ? LILAC : WHITE, size: 0.07 + unit(sparks) * 0.025, gravity: 11, drag: 1.2, life: 0.64, power: 2.1 };
 		});
 	} else if (stall === 'arcade') {
 		emit(9, (i) => {
 			const [vx, vy] = spread(2.2);
-			return { z: z + 0.2, vx, vy, vz: 2.1 + Math.random() * 1.8, kind: PIXEL, color: [mint, LILAC, WHITE][i % 3], size: 0.065 + Math.random() * 0.025, gravity: 8, drag: 1.4, life: 0.58, power: 2.3 };
+			return { z: z + 0.2, vx, vy, vz: 2.1 + unit(sparks) * 1.8, kind: PIXEL, color: [mint, LILAC, WHITE][i % 3], size: 0.065 + unit(sparks) * 0.025, gravity: 8, drag: 1.4, life: 0.58, power: 2.3 };
 		});
 	} else if (stall === 'lantern') {
 		emit(10, (i) => {
 			const [vx, vy] = spread(1.6);
-			return { z: z + 0.12, vx, vy, vz: 1.1 + Math.random() * 1.3, kind: SPARK, color: i % 4 === 0 ? LILAC : WARM_WHITE, size: 0.055 + Math.random() * 0.03, drag: 2.0, life: 0.75, power: 2.4 };
+			return { z: z + 0.12, vx, vy, vz: 1.1 + unit(sparks) * 1.3, kind: SPARK, color: i % 4 === 0 ? LILAC : WARM_WHITE, size: 0.055 + unit(sparks) * 0.03, drag: 2.0, life: 0.75, power: 2.4 };
 		});
 	} else if (stall === 'pagoda') {
 		emit(8, (i) => {
 			const [vx, vy] = spread(1.9);
-			return { z: z + 0.3, vx, vy, vz: 1.3 + Math.random() * 1.4, kind: STAR, color: i % 3 ? mint : WHITE, size: 0.07 + Math.random() * 0.035, gravity: 1.4, drag: 2.4, life: 0.72, power: 2.3 };
+			return { z: z + 0.3, vx, vy, vz: 1.3 + unit(sparks) * 1.4, kind: STAR, color: i % 3 ? mint : WHITE, size: 0.07 + unit(sparks) * 0.035, gravity: 1.4, drag: 2.4, life: 0.72, power: 2.3 };
 		});
 	} else if (stall === 'letterbox') {
 		emit(7, (i) => {
 			const [vx, vy] = spread(1.7);
-			return { z: z + 0.22, vx, vy, vz: 1.7 + Math.random() * 1.3, kind: ENVELOPE, color: i % 3 ? WHITE : LILAC, size: 0.095 + Math.random() * 0.03, gravity: 2.4, drag: 2.8, life: 0.72, power: 2.1 };
+			return { z: z + 0.22, vx, vy, vz: 1.7 + unit(sparks) * 1.3, kind: ENVELOPE, color: i % 3 ? WHITE : LILAC, size: 0.095 + unit(sparks) * 0.03, gravity: 2.4, drag: 2.8, life: 0.72, power: 2.1 };
 		});
 	}
 }
@@ -162,8 +170,8 @@ export function celebrateStall(sparks, stall, [x, y, z], side, mint, perfect) {
 export function spill(sparks, at, count) {
 	for (let i = 0; i < count; i++) {
 		sparks.boxes.push({
-			at: [at[0], at[1], at[2] + i * 0.27], speed: [(Math.random() - 0.5) * 6, 5 + Math.random() * 6, 4 + Math.random() * 3.5], size: 0.46,
-			axis: [Math.random() - 0.5, Math.random() - 0.5, 0.4], spin: 6 + Math.random() * 9, angle: 0, age: 0, life: 1.5,
+			at: [at[0], at[1], at[2] + i * 0.27], speed: [(unit(sparks) - 0.5) * 6, 5 + unit(sparks) * 6, 4 + unit(sparks) * 3.5], size: 0.46,
+			axis: [unit(sparks) - 0.5, unit(sparks) - 0.5, 0.4], spin: 6 + unit(sparks) * 9, angle: 0, age: 0, life: 1.5,
 		});
 	}
 }
@@ -265,8 +273,14 @@ export function drawWords(ctx, sparks, project, scale, wide, quiet = false) {
 	});
 	// Align both rows on one centre. Reserve space for the leaning letters and the dark outline.
 	const margin = Math.max(...rows.map((row) => row.half)) + (isWide ? 20 : 8) * scale;
-	const x = Math.max(margin, Math.min(wide - margin, anchor));
+	const m = ctx.getTransform();
+	const axisAligned = Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && m.a > 0 && m.d > 0;
+	let x = Math.max(margin, Math.min(wide - margin, anchor));
 	let y = first.shown ? top : top - rows[0].size * 0.5;
+	if (axisAligned) {
+		x = (Math.round(x * m.a + m.e) - m.e) / m.a;
+		y = (Math.round(y * m.d + m.f) - m.f) / m.d;
+	}
 	for (const row of rows) {
 		// A second line stays where it is, and as small, when the first one goes.
 		if (row !== rows[0]) row.word.shown = [x, y, wide, scale];
@@ -279,7 +293,7 @@ export function drawWords(ctx, sparks, project, scale, wide, quiet = false) {
 		const bh = row.size + padY * 2;
 		const lean = bh * 0.18;
 		const bx = x - bw / 2;
-		const by = y - padY;
+		const by = axisAligned ? (Math.round((y - padY) * m.d + m.f) - m.f) / m.d : y - padY;
 		ctx.fillStyle = 'rgba(10,4,32,0.52)';
 		ctx.beginPath();
 		ctx.moveTo(bx + lean, by);
@@ -291,5 +305,6 @@ export function drawWords(ctx, sparks, project, scale, wide, quiet = false) {
 		drawText(ctx, row.text, x, y, row.size, { face: 'blade', lean: 0.2, color: row.color, align: 'center', edge: '#0c0424' });
 		ctx.restore();
 		y += row.size * 1.18 + 10 * scale;
+		if (axisAligned) y = (Math.round(y * m.d + m.f) - m.f) / m.d;
 	}
 }
