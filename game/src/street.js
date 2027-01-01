@@ -1,18 +1,31 @@
 // What stands along the street this frame: shops, towers, hazards, boxes and their light on the road.
-import { AIM, CREW, LANE_WIDTH, PLOT, SHOP_KINDS, THROW_SECONDS, hash, shopAt } from './dodgeThrowSmash.js';
-import { BOARD, DANGER, DOOR, RUSH, SNACK } from './palette.js';
+import { Body, Box, ContactMaterial, Material, Plane, SAPBroadphase, Vec3, World } from '../lib/cannon-es.min.js';
+import { AIM, CREW, GRAB_SECONDS, LANE_WIDTH, LIFT_SECONDS, PLOT, SHOP_KINDS, THROW_SECONDS, hash, shopAt } from './dodgeThrowSmash.js';
+import { BOARD, DANGER, DOOR, RUSH, SNACK, linear } from './palette.js';
 import { plus, turnAbout, turnTimes, turned, writeRows } from './gl.js';
 
 const WALL = 6.2;
+const CURB_X = 3.84;
+const CURB_H = 0.15;
 const FAR = 128;
+const MAX_RIGID_BODIES = 24;
+const RIGID_GRAVITY = -26;
+const RIGID_STEP = 1 / 120;
+const RIGID_LIFE = 2.6;
+const WAY_NAMES = new Set(['jumpSign', 'slideSign']);
+/** Where along its front each kind of shop has its street lamp, and how far that stands from the wall. */
+export const LAMPS = [5.2, 5.0, 3.6, 5.4, 4.7, 5.0];
+const LAMP_OUT = 2.05;
+/** From this mass on, what is thrown aside breaks what it meets. */
+const BREAKS = 2.5;
 /** Where the owls wait: eight stalls, one after the other. Each owl has a hat to go with its own. */
 export const STALLS = ['window', 'noodles', 'nest', 'tea', 'arcade', 'lantern', 'pagoda', 'letterbox'];
 export const STANDING = [
 	...STALLS, ...STALLS.map((stall) => stall + 'Hat'), ...STALLS.map((stall) => stall + 'Sign'),
-	'box', 'owl', 'feather0', 'feather1', 'feather2', 'jumpSign', 'slideSign', 'ramp',
+	'box', 'skyStar', 'powerMagnet', 'powerShield', 'powerDouble', 'owl', 'feather0', 'feather1', 'feather2', 'jumpSign', 'slideSign', 'ramp',
 	'low', 'cone', 'coneEyes',
 	'high', 'snakeHead', 'forkedTongue', 'coils', 'lowerJaw',
-	'truck', 'truckJaw', 'noseRing', 'bullPupil', 'bullLens',
+	'chaser', 'chaserJaw', 'truck', 'truckJaw', 'noseRing', 'bullPupil', 'bullLens',
 	'cart', 'tentacle', 'wok', 'cyberLink', 'cyberGrip',
 	'scooter', 'leftWing', 'rightWing', 'waspTail',
 	'drone', 'glare', 'blink', 'laugh', 'roar', 'impeller',
@@ -62,6 +75,7 @@ export class Instances {
 }
 
 const STILL = [0, 0, 0, 1];
+export const POWER_COLORS = { magnet: linear('#ff5ad8'), shield: linear('#81edff'), double: SNACK };
 
 /** The windows stand on the kerb, turned a little to whoever comes along the road. */
 export const KERB = 4.2;
@@ -427,11 +441,19 @@ const HABITS = {
 	},
 };
 
-/** Who comes to thank him: the hat, the place on a wide screen and on an upright phone, the size. */
+/** The title: the whole truck right beside him, its open mouth about to close on the snack in his paw. */
+export const LURKER = {
+	wide: { at: [0.9, 1.05, 0.40], size: 0.74, yaw: -0.3 },
+	tall: { at: [0.75, 2.4, 0.5], size: 1.1, yaw: -0.15 },
+};
+/** How large the truck under him is, and how high its head. */
+export const THRONE = { size: 0.8, high: 2.46 };
+
+/** Who comes to thank him: the hat, the place by his head or over his left and right paw, the size. */
 const CUSTOMERS = [
-	['noodles', [1.13, 1.0, 1.30], [0.95, 0.7, 0.9], 0.60],
-	['letterbox', [1.04, 0.8, 0.46], [-0.95, 0.7, 0.8], 0.62],
-	['pagoda', [1.02, 1.5, 2.28], [1.05, 1.2, 0.1], 0.60],
+	['noodles', [1.05, 0.3, -0.85], 0.8],
+	['letterbox', [0.12, 0.05, 0.24], 0.62],
+	['pagoda', [0, 0.05, 0.26], 0.62],
 ];
 
 /** Where a hazard wears its way out: [sign, size, places from its own origin]. It is seated again before he is there. */
@@ -486,12 +508,397 @@ function bodyOf(thing, y, time, speed, pupX = 0) {
 	return pieces;
 }
 
-export function createStreet() {
+/** Split a smashed hazard into welded or multi-piece rigid-body definitions. */
+function rigidSpecsOf(thing, hit) {
+	const raw = piecesOf(thing, hit.ahead, hit.time, thing.pace, hit.pupX ?? 0).filter(([name]) => !WAY_NAMES.has(name));
+	if (!raw.length) return [];
+	const { kind } = thing;
+	if (kind === 'truck') return [{ pieces: raw, mass: 18, heavy: true }];
+	if (kind === 'cart') {
+		const main = [], loose = [];
+		let detached = 0;
+		for (const piece of raw) {
+			if (piece[0] === 'wok') loose.push({ pieces: [piece], mass: 1.4, heavy: false, boostUp: 3.4 });
+			else if ((piece[0] === 'cyberGrip' || piece[0] === 'tentacle') && detached < 2) {
+				detached += 1;
+				loose.push({ pieces: [piece], mass: 1.1, heavy: false, boostUp: 2.2 });
+			} else main.push(piece);
+		}
+		return [{ pieces: main, mass: 11, heavy: true }, ...loose];
+	}
+	if (kind === 'steamer') {
+		return raw.map((piece) => {
+			const name = piece[0];
+			if (name === 'steamerLid') return { pieces: [piece], mass: 0.9, heavy: false, boostUp: 3.2 };
+			if (name === 'bun') return { pieces: [piece], mass: 1.4, heavy: false, boostUp: 2.0 };
+			return { pieces: [piece], mass: 2.1, heavy: false };
+		});
+	}
+	if (kind === 'crab') {
+		const main = [], leftJaw = [], rightJaw = [], looseLegs = [];
+		for (const piece of raw) {
+			if (piece[0] === 'jaw') leftJaw.push(piece);
+			else if (piece[0] === 'steelJaw') rightJaw.push(piece);
+			else if (piece[0] === 'crabLeg' && looseLegs.length < 2) looseLegs.push(piece);
+			else main.push(piece);
+		}
+		const out = [{ pieces: main, mass: 6.8, heavy: true }];
+		if (leftJaw.length) out.push({ pieces: leftJaw, mass: 1.7, heavy: false, boostUp: 1.8 });
+		if (rightJaw.length) out.push({ pieces: rightJaw, mass: 1.7, heavy: false, boostUp: 2.1 });
+		for (const leg of looseLegs) out.push({ pieces: [leg], mass: 0.95, heavy: false, boostUp: 2.6 });
+		return out;
+	}
+	if (kind === 'low') {
+		const out = [];
+		for (let i = 0; i < raw.length; i++) {
+			if (raw[i][0] !== 'cone') continue;
+			const pair = raw[i + 1]?.[0] === 'coneEyes' ? [raw[i], raw[i + 1]] : [raw[i]];
+			out.push({ pieces: pair, mass: 1.4, heavy: false });
+		}
+		return out.length ? out : [{ pieces: raw, mass: 2.0, heavy: false }];
+	}
+	if (kind === 'high') {
+		const main = [], head = [];
+		for (const piece of raw) {
+			if (piece[0] === 'snakeHead' || piece[0] === 'lowerJaw' || piece[0] === 'forkedTongue') head.push(piece);
+			else main.push(piece);
+		}
+		const out = [{ pieces: main.length ? main : raw, mass: 5.8, heavy: false }];
+		if (head.length) out.push({ pieces: head, mass: 2.0, heavy: false, boostUp: 2.2 });
+		return out;
+	}
+	if (kind === 'claw') {
+		const main = [], prongs = [];
+		for (const piece of raw) {
+			if (piece[0] === 'prong') prongs.push(piece);
+			else main.push(piece);
+		}
+		const out = [{ pieces: main.length ? main : raw, mass: 4.4, heavy: false }];
+		for (const prong of prongs) out.push({ pieces: [prong], mass: 1.1, heavy: false, boostUp: 1.5 });
+		return out;
+	}
+	if (kind === 'scooter') return [{ pieces: raw, mass: 2.8, heavy: false }];
+	if (kind === 'drone') return [{ pieces: raw, mass: 2.1, heavy: false }];
+	if (kind === 'roller') return [{ pieces: raw, mass: 3.8, heavy: false }];
+	return [{ pieces: raw, mass: 2.6, heavy: false }];
+}
+
+/** The box round some pieces as they stand now: its middle and half its size. */
+function boxRound(pieces, boxes) {
+	const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+	for (const [name, stood, at, size] of pieces) {
+		for (let i = 0; i < 8; i++) {
+			const corner = plus(at, turned(stood, [0, 1, 2].map((k) => boxes[name][(i >> k) & 1][k])), size);
+			for (let k = 0; k < 3; k++) {
+				low[k] = Math.min(low[k], corner[k]);
+				high[k] = Math.max(high[k], corner[k]);
+			}
+		}
+	}
+	return [low.map((v, k) => (v + high[k]) / 2), low.map((v, k) => Math.max(0.06, (high[k] - v) / 2))];
+}
+
+/** How far the lowest corner of a body has gone into the road or the pavement beside it. */
+function sunk({ position, quaternion: q, shapes: [{ halfExtents }] }) {
+	const half = halfExtents.toArray();
+	const corners = Array.from({ length: 8 }, (_, i) => turned([q.x, q.y, q.z, q.w], half.map((v, k) => ((i >> k) & 1 ? v : -v))));
+	const out = Math.sign(position.x) * CURB_X - position.x;
+	const onPavement = (x) => Math.abs(position.x + x) >= CURB_X;
+	let deep = 0;
+	corners.forEach(([x, , z], i) => {
+		deep = Math.max(deep, (onPavement(x) ? CURB_H : 0) - position.z - z);
+		// An edge may lie across the kerb with neither end on it.
+		for (const k of [1, 2, 4]) {
+			const [far, , high] = corners[i | k];
+			if (onPavement(x) !== onPavement(far)) deep = Math.max(deep, CURB_H - position.z - z - (high - z) * (out - x) / (far - x));
+		}
+	});
+	return deep;
+}
+
+/** 3D rigid-body simulator backed by cannon-es: road, raised curbs, shop walls, and max-24 active debris bodies. */
+function createRigidWorld(boxes, spans) {
+	const world = new World({ gravity: new Vec3(0, 0, RIGID_GRAVITY), allowSleep: true });
+	world.broadphase = new SAPBroadphase(world);
+	world.solver.iterations = 5;
+
+	const GROUP_WORLD = 1;
+	const GROUP_DEBRIS = 2;
+
+	const roadMat = new Material('road');
+	const curbMat = new Material('curb');
+	const wallMat = new Material('wall');
+	const heavyMat = new Material('heavy');
+	const lightMat = new Material('light');
+
+	const addContact = (a, b, friction, restitution) => {
+		world.addContactMaterial(new ContactMaterial(a, b, { friction, restitution, contactEquationStiffness: 1e6, contactEquationRelaxation: 4 }));
+	};
+	// Rain-slicked asphalt & wet storefronts: crisp bounces and skidding tumbles without pole-vaulting at 30+ m/s.
+	addContact(heavyMat, roadMat, 0.26, 0.16);
+	addContact(lightMat, roadMat, 0.22, 0.42);
+	addContact(heavyMat, curbMat, 0.24, 0.18);
+	addContact(lightMat, curbMat, 0.20, 0.36);
+	addContact(heavyMat, wallMat, 0.22, 0.22);
+	addContact(lightMat, wallMat, 0.18, 0.28);
+
+	// Road plane at z = 0 (normal +Z).
+	const road = new Body({ mass: 0, material: roadMat, collisionFilterGroup: GROUP_WORLD, collisionFilterMask: GROUP_DEBRIS });
+	road.addShape(new Plane());
+	road.userData = { tag: 'road' };
+	world.addBody(road);
+
+	// Shopfront walls at x = ±WALL, facing inward.
+	for (const side of [-1, 1]) {
+		const wall = new Body({ mass: 0, material: wallMat, position: new Vec3(side * WALL, 0, 0), collisionFilterGroup: GROUP_WORLD, collisionFilterMask: GROUP_DEBRIS });
+		wall.quaternion.setFromAxisAngle(new Vec3(0, 1, 0), -side * HALF_PI);
+		wall.addShape(new Plane());
+		wall.userData = { tag: 'wall', side };
+		world.addBody(wall);
+	}
+
+	// Raised sidewalks (|x| in [CURB_X, WALL], z in [0, CURB_H]) spanning the full run distance.
+	const curbHalfW = (WALL - CURB_X) / 2;
+	const curbMidX = (WALL + CURB_X) / 2;
+	for (const side of [-1, 1]) {
+		const curb = new Body({ mass: 0, material: curbMat, position: new Vec3(side * curbMidX, 2000, CURB_H / 2), collisionFilterGroup: GROUP_WORLD, collisionFilterMask: GROUP_DEBRIS });
+		curb.addShape(new Box(new Vec3(curbHalfW, 2600, CURB_H / 2)));
+		curb.userData = { tag: 'curb', side };
+		world.addBody(curb);
+	}
+
+	const bodies = [], dents = [], broken = [];
+	let curRun = null;
+	let curSplashes = null;
+	let curOnImpact = null;
+
+	function evictOldest() {
+		const old = bodies.shift();
+		if (old) world.removeBody(old.body);
+	}
+
+	function spawn(thing, hit, run) {
+		const specs = rigidSpecsOf(thing, hit);
+		const runDist0 = (hit.worldY ?? thing.at) - hit.ahead;
+		const pupSpeed = hit.pupSpeed ?? run.speed;
+		const side = hit.side || 1;
+		const laneOff = Math.max(-1.2, Math.min(1.2, (thing.lane * LANE_WIDTH - (hit.pupX ?? run.x)) / 2.3));
+
+		specs.forEach((spec, idx) => {
+			while (bodies.length >= MAX_RIGID_BODIES) evictOldest();
+			const [middle, half] = boxRound(spec.pieces, boxes);
+			const cx = Math.max(-WALL + half[0] + 0.08, Math.min(WALL - half[0] - 0.08, middle[0]));
+			const cy = middle[1] + runDist0;
+			const minZ = (Math.abs(cx) >= CURB_X - half[0] ? CURB_H : 0) + half[2] + 0.14;
+			const cz = Math.max(minZ, middle[2] + 0.12);
+
+			const r1 = hash(thing.at + idx * 13.7, 31) - 0.5;
+			const r2 = hash(thing.at + idx * 19.3, 53) - 0.5;
+			const r3 = hash(thing.at + idx * 29.1, 79) - 0.5;
+			const heavy = spec.heavy;
+			const airborne = cz > 1.85;
+			// Multi-lane hazards (e.g. steamer) split outward toward each piece's nearer sidewalk so no piece crosses the center lane.
+			const pieceSide = thing.span !== undefined && Math.abs(cx) > 0.45 ? Math.sign(cx) : side;
+
+			// Push strongly outward so all three driving lanes clear within 0.4 s while arcing ahead into view.
+			const outSpeed = (heavy ? 11.4 : 13.4) + Math.abs(r1) * (heavy ? 2.0 : 3.4) + Math.abs(laneOff) * 1.4;
+			const vx = pieceSide * outSpeed + (specs.length > 1 ? pieceSide * (idx % 3) * 0.8 : 0);
+			const vy = pupSpeed + (heavy ? 8.8 : 11.4) + r2 * (heavy ? 2.4 : 4.2) + (hit.dive ? 3.8 : 0);
+			const vz = (half[2] > 3 ? -1.5 : airborne ? 1.6 : heavy ? 4 : 7.4) + (spec.boostUp ?? 0) * 0.5 + r3 * (heavy ? 0.9 : 2.0) + (hit.dive ? 1 : 0);
+
+			const spinBase = heavy ? 1.7 : 7.6;
+			// What is long rolls over its side. End over end it would dig its nose into the road.
+			const long = Math.min(1, 1.1 / half[1]), tall = Math.min(1, 1.9 / half[2]);
+			const body = new Body({
+				mass: spec.mass,
+				material: heavy ? heavyMat : lightMat,
+				collisionFilterGroup: GROUP_DEBRIS,
+				collisionFilterMask: GROUP_WORLD,
+				position: new Vec3(cx, cy, cz),
+				velocity: new Vec3(vx, vy, vz),
+				angularVelocity: new Vec3(-spinBase * (0.45 + Math.abs(r1) * 0.35) * long * tall, pieceSide * spinBase * (0.85 + Math.abs(r2) * 0.5) * tall, pieceSide * spinBase * (0.4 + r3 * 0.6) * long),
+				// A tall thing that tips sideways would lie across the lanes.
+				angularFactor: half[2] > 3 ? new Vec3(1, 0, 0) : new Vec3(1, 1, 1),
+				linearDamping: heavy ? 0.14 : 0.16,
+				angularDamping: heavy ? 0.22 : 0.10,
+				sleepSpeedLimit: 0.35,
+				sleepTimeLimit: 0.45,
+			});
+			body.addShape(new Box(new Vec3(half[0], half[1], half[2])));
+
+			const localPieces = spec.pieces.map(([name, stood, at, size]) => ({
+				name,
+				stood,
+				off: plus(at, middle, -1),
+				size,
+			}));
+
+			const entry = {
+				body,
+				pieces: localPieces,
+				kind: thing.kind,
+				heavy,
+				side: pieceSide,
+				age: 0,
+				wallBounces: 0,
+				groundHits: 0,
+				lastWallHit: -1,
+				lastGroundHit: -1,
+				rise: vz,
+			};
+
+			body.addEventListener('collide', (e) => {
+				const tag = e.body?.userData?.tag;
+				if (!tag) return;
+				const impact = Math.abs(e.contact.getImpactVelocityAlongNormal());
+				if (impact < 1.8) return;
+				const pan = Math.max(-1, Math.min(1, body.position.x / 5.6));
+				if (tag === 'wall') {
+					entry.wallBounces += 1;
+					if (entry.age - entry.lastWallHit > 0.12) {
+						entry.lastWallHit = entry.age;
+						curOnImpact?.(body.mass, impact, pan, true);
+					}
+				} else if (tag === 'road' || tag === 'curb') {
+					if (entry.age - entry.lastGroundHit > 0.12) {
+						entry.lastGroundHit = entry.age;
+						entry.groundHits += 1;
+						const yRel = curRun ? body.position.y - curRun.distance : 0;
+						if (curSplashes && impact > 2.2 && yRel > -4 && yRel < 45 && Math.abs(body.position.x) < 5.6) {
+							const strength = Math.max(0.18, Math.min(1, (impact * Math.sqrt(body.mass)) / 22));
+							if (curSplashes.length >= 32) curSplashes.shift();
+							curSplashes.push({ x: Math.max(-3.75, Math.min(3.75, body.position.x)), y: yRel, strength });
+						}
+						curOnImpact?.(body.mass, impact, pan, false);
+					}
+				}
+			});
+
+			world.addBody(body);
+			bodies.push(entry);
+		});
+	}
+
+	/** A street lamp breaks off its foot and flies ahead of what hit it, turning end over end. */
+	function snap(kind, side, at, by) {
+		while (bodies.length >= MAX_RIGID_BODIES) evictOldest();
+		const stood = turnAbout([0, 0, 1], side > 0 ? 0 : Math.PI);
+		const from = [side * WALL, at - side * LAMPS[kind], 0];
+		const [middle, half] = boxRound([['lamp' + kind, stood, from, 1]], boxes);
+		const body = new Body({
+			mass: 2.2,
+			material: lightMat,
+			collisionFilterGroup: GROUP_DEBRIS,
+			collisionFilterMask: GROUP_WORLD,
+			position: new Vec3(...middle),
+			velocity: new Vec3(side * 8, by.velocity.y + 4, 4),
+			angularVelocity: new Vec3(3.4, 0, 0),
+			angularFactor: new Vec3(1, 0, 0),
+			linearDamping: 0.16,
+			angularDamping: 0.1,
+		});
+		body.addShape(new Box(new Vec3(...half)));
+		by.velocity.scale(by.mass / (by.mass + 3), by.velocity);
+		world.addBody(body);
+		bodies.push({ body, pieces: [{ name: 'lamp' + kind, stood, off: plus(from, middle, -1), size: 1 }], kind: 'lamp', heavy: false, side, age: 0, wallBounces: 0, groundHits: 0, lastWallHit: -1, lastGroundHit: -1, rise: 4 });
+		curOnImpact?.(9, 14, side * 0.7, true);
+	}
+
+	/** Whatever stands before the shops gives way to a heavy thing, before that is inside it. */
+	function smash(entry, low, high, dt) {
+		const { body, side } = entry;
+		const reach = side > 0 ? high.x : -low.x;
+		if (reach < CURB_X || entry.kind === 'lamp' || body.mass < BREAKS) return;
+		const on = Math.max(0, body.velocity.y * dt), from = low.y, to = high.y + on;
+		for (let plot = Math.floor(from / PLOT); plot <= Math.floor(to / PLOT); plot++) {
+			const kind = shopAt(plot, side), at = side > 0 ? plot * PLOT + LAMPS[kind] : (plot + 1) * PLOT - LAMPS[kind];
+			if (reach > WALL - LAMP_OUT - 0.1 && low.z < 4.4 && from < at + 0.1 && to > at - 0.1 && !dents.some((dent) => dent.from === at && dent.to === at && dent.x === side)) {
+				dents.push({ x: side, from: at, to: at });
+				broken.push([kind, side, at, body]);
+			}
+		}
+		if (reach < WALL - 3) return;
+		if (!entry.dent) dents.push(entry.dent = { x: side, from, to, top: 0 });
+		const { dent } = entry;
+		dent.x = side * Math.min(WALL - 0.12, Math.max(Math.abs(dent.x), reach));
+		dent.from = Math.min(dent.from, from);
+		dent.to = Math.max(dent.to, to);
+		dent.top = Math.max(dent.top, high.z);
+		// An awning comes down whole.
+		for (let plot = Math.floor(from / PLOT); plot <= Math.floor(to / PLOT); plot++) {
+			for (const span of spans[shopAt(plot, side)]) {
+				const [a, b] = span.map((v) => (side > 0 ? plot * PLOT + v : (plot + 1) * PLOT - v)).sort((m, n) => m - n);
+				if (a < to && b > from) {
+					dent.from = Math.min(dent.from, a - 0.05);
+					dent.to = Math.max(dent.to, b + 0.05);
+				}
+			}
+		}
+	}
+
+	return {
+		bodies,
+		dents,
+		clear() {
+			dents.length = 0;
+			for (const entry of bodies) world.removeBody(entry.body);
+			bodies.length = 0;
+		},
+		step(hits, run, dt, splashes, onImpact) {
+			if (!run) return;
+			for (const [thing, hit] of hits) {
+				if (hit.spawned) continue;
+				hit.spawned = true;
+				if (!thing.wide) spawn(thing, hit, run);
+			}
+			while (dents.length && (dents.length > 12 || dents[0].to < run.distance - 9)) dents.shift();
+			// Zero physics work when no dynamic rigid bodies are active.
+			if (bodies.length === 0) return;
+			curRun = run;
+			curSplashes = splashes;
+			curOnImpact = onImpact;
+			const stepDt = Math.min(0.05, Math.max(0, dt));
+			if (stepDt > 0) world.step(RIGID_STEP, stepDt, 6);
+			for (let i = bodies.length - 1; i >= 0; i--) {
+				const entry = bodies[i];
+				entry.age += stepDt;
+				// Nothing comes back over the lanes, and what a kerb or a wall throws up again stays low.
+				const { body, side, heavy } = entry;
+				const { velocity } = body;
+				if (Math.sign(velocity.x) === -side) velocity.x = -side * Math.min(Math.abs(velocity.x), Math.abs(body.position.x) < CURB_X + 0.6 ? 0 : 0.8);
+				if (velocity.z > entry.rise) velocity.z = Math.max(entry.rise, Math.min(velocity.z, heavy ? 3.4 : 4.6));
+				entry.rise = velocity.z;
+				// However hard it comes down, no corner goes into the road or a wall.
+				body.updateAABB();
+				const { lowerBound: low, upperBound: high } = body.aabb;
+				const back = Math.max(0, -WALL - low.x) - Math.max(0, high.x - WALL);
+				body.position.x += back;
+				if (back && Math.sign(body.velocity.x) !== Math.sign(back)) {
+					body.velocity.x *= -0.15;
+					body.angularVelocity.scale(0.75, body.angularVelocity);
+				}
+				if (low.z < CURB_H) body.position.z += sunk(body);
+				smash(entry, low, high, stepDt);
+				body.aabbNeedsUpdate = true;
+				const yRel = body.position.y - run.distance;
+				if (entry.age > RIGID_LIFE || yRel < -7) {
+					world.removeBody(body);
+					bodies.splice(i, 1);
+				}
+			}
+			for (const lamp of broken.splice(0)) snap(...lamp);
+		},
+	};
+}
+
+export function createStreet(boxes, spans) {
 	const [shops, pools] = [0, 1].map(() => Array.from({ length: SHOP_KINDS }, () => new Instances(8)));
-	const things = Object.fromEntries([...STANDING, 'lanterns', 'airship', 'gate', 'name0', 'name1', 'name2', 'name3', 'name4', 'name5'].map((kind) => [kind, new Instances(16)]));
+	const things = Object.fromEntries([...STANDING, 'lanterns', 'airship', 'gate', 'name0', 'name1', 'name2', 'name3', 'name4', 'name5', ...LAMPS.map((_, i) => 'lamp' + i)].map((kind) => [kind, new Instances(16)]));
+	const dented = new Float32Array(48);
+	let shown = null;
 	const towers = new Instances(64);
 	const lamps = new Instances(48);
-	const flock = { run: null, time: -1, carrying: false, roster: [], fleeing: [], seen: new Set() };
+	const flock = { run: null, time: -1, beat: 0, carrying: false, roster: [], fleeing: [], seen: new Set() };
 	/** Pictures of light over the pavements, by the thing each is a picture of. */
 	const holos = Object.fromEntries(['holoBowl', 'holoCup', 'holoPup', 'owl', 'feather0', 'feather1', 'feather2'].map((name) => [name, new Instances(8)]));
 
@@ -512,6 +919,23 @@ export function createStreet() {
 				among['feather' + i].place(turnTimes(turn, way), root, size, color, light, second);
 			}
 		}
+	}
+
+	/** Stars hang still and turn one after the other, so that a wave runs along their trail. What a magnet has hold of leaps to him. */
+	function layStar(thing, x, y, time, run) {
+		const pull = run.magnet > 0 ? Math.max(0, Math.min(1, 1.1 - y / 14)) ** 2 : 0;
+		const shown = ease((58 - y) / 14);
+		if (shown === 0) return;
+		const turn = turnTimes(turnAbout(Z, Math.sin(time * 2.6 - thing.at * 0.16) * 0.9), turnAbout(X, -0.12));
+		things.skyStar.place(turn, [x + (run.x - x) * pull, y, thing.y + (run.y + 1 - thing.y) * pull], 0.78 * shown, SNACK, 1.25);
+	}
+
+	function layPower({ power, sky, at, y: high }, x, y, time) {
+		const name = { magnet: 'powerMagnet', shield: 'powerShield', double: 'powerDouble' }[power];
+		const shown = ease((95 - y) / 20);
+		const turn = turnTimes(turnAbout(Z, Math.sin(time * 1.9 + at) * 0.75), turnAbout(X, 0.05 * Math.sin(time * 2.7)));
+		things[name].place(turn, [x, y, high + 0.25 + 0.09 * Math.sin(time * 3 + at)], 1.3 * shown, POWER_COLORS[power], 1);
+		if (!sky) glowOnRoad(x, y, 1.7, 2.3, POWER_COLORS[power], 1.5 * shown);
 	}
 
 	function layWindow({ side, at, fed, number }, y, time, run) {
@@ -577,33 +1001,52 @@ export function createStreet() {
 		}
 	}
 
-	/** Smashed in a turbo: it tumbles off, and what is made of pieces bursts into them. */
-	function fling(thing, hit, t) {
-		const pieces = piecesOf(thing, hit.ahead, hit.time, thing.pace);
-		const heavy = ['truck', 'cart'].includes(thing.kind);
-		const whole = !['steamer', 'crab'].includes(thing.kind);
-		const [, , middleOf] = pieces[0];
-		const middle = heavy ? 3 : 0.7;
-		pieces.forEach(([name, stood, at, size], i) => {
-			const wild = whole || pieces.length === 1 ? 0 : hash(i, 91) - 0.5;
-			const tumble = turnTimes(turnAbout([1, 0, 0], -t * (heavy ? 1.3 : 6 + wild * 5)), turnAbout([0, 1, 0], hit.side * t * (heavy ? 1.6 : 5 - wild * 6)));
-			// What belongs to one body turns with it.
-			const about = plus(turned(tumble, [0, middle, middle * 0.5]), turned(tumble, plus(at, middleOf, -1)), whole ? -1 : 0);
-			if (whole) at = middleOf;
-			things[name].place(turnTimes(tumble, stood), [
-				at[0] + hit.side * t * (heavy ? 12 : 8) + wild * 14 * t - about[0],
-				at[1] + t * (heavy ? 20 : 13) * (1 + wild * 0.6) + middle - about[1],
-				// What hung in the air drops; the rest is thrown up.
-				Math.max(0, at[2] + t * (at[2] > 2 ? 3 : heavy ? 13 : 10) * (1 + Math.abs(wild) * 0.6) - 9 * t * t) + middle * 0.5 - about[2] + 0.2,
-			], size, DANGER, 1);
-		});
+	/** Rigid-body physics world for smashed obstacles and split debris (cannon-es). */
+	const rigid = createRigidWorld(boxes, spans);
+
+	function layRigidBodies(run) {
+		for (const entry of rigid.bodies) {
+			const { body, pieces, age } = entry;
+			const pos = [body.position.x, body.position.y - run.distance, body.position.z];
+			if (pos[1] < -7 || pos[1] > FAR) continue;
+			const q = [body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w];
+			const heat = Math.max(0.55, 1.05 - age * 0.22);
+			for (const piece of pieces) {
+				const [turn, at] = [turnTimes(q, piece.stood), plus(pos, turned(q, piece.off))];
+				if (entry.kind === 'lamp') things[piece.name].place(turn, at, 1, shown.signs[0], Math.sin(age * 46) + Math.sin(age * 31) > 0.4 ? 0.9 : 0.15, shown.trims[0]);
+				else things[piece.name].place(turn, at, piece.size, DANGER, heat);
+			}
+		}
 	}
 
 	return {
 		shops, pools, things, towers, lamps, holos, glowOnRoad,
 
+		stepHits(hits, run, dt, splashes, onImpact) {
+			rigid.step(hits, run, dt, splashes, onImpact);
+		},
+
+		clearHits() {
+			rigid.clear();
+		},
+
+		/** What was broken along the street, as THING_VERTEX wants it. */
+		wrecks(distance) {
+			rigid.dents.slice(0, 12).forEach(({ x, from, to, top = 0 }, i) => dented.set([x, from - distance, to - distance, top], i * 4));
+			return { uDent: dented, uDented: Math.min(12, rigid.dents.length) };
+		},
+
+		rigidCount() {
+			return rigid.bodies.length;
+		},
+
+		rigidBodies() {
+			return rigid.bodies;
+		},
+
 		lay({ look, distance, time, gates }) {
 			for (const list of [...shops, ...pools, ...Object.values(things), ...Object.values(holos), towers, lamps]) list.clear();
+			shown = look;
 			const first = Math.floor((distance - 9) / PLOT);
 			const last = Math.floor((distance + FAR) / PLOT);
 			for (let plot = first; plot <= last; plot++) {
@@ -694,8 +1137,12 @@ export function createStreet() {
 				let x = thing.lane * LANE_WIDTH;
 				if (thing.kind === 'box') {
 					if (thing.taken) continue;
+					if (thing.sky) {
+						layStar(thing, x, y, time, run);
+						continue;
+					}
 					let bob = Math.sin(time * 3.4 + thing.at) * 0.08;
-					if (run.turbo > 0) {
+					if (run.turbo > 0 || (run.magnet > 0 && !thing.rush && !run.aloft)) {
 						const pull = Math.max(0, Math.min(1, 1.1 - y / 14)) ** 2;
 						x += (run.x - x) * pull;
 						bob += (run.y + 1 - thing.y) * pull;
@@ -710,6 +1157,10 @@ export function createStreet() {
 					if (thing.y < 2) glowOnRoad(x, y, 1.3, 1.7, SNACK, 1.0 * sprintPop);
 					continue;
 				}
+				if (thing.kind === 'power') {
+					if (!thing.taken) layPower(thing, x, y, time);
+					continue;
+				}
 				if (thing.kind === 'window') {
 					layWindow(thing, y, time, run);
 					continue;
@@ -721,7 +1172,6 @@ export function createStreet() {
 				}
 				const hit = hits.get(thing);
 				if (hit !== undefined && !thing.wide) {
-					if (time - hit.time < 1.1) fling(thing, hit, time - hit.time);
 					continue;
 				}
 				const beat = hit ? 0.12 : 1.15 + 0.45 * Math.max(0, Math.sin(time * 8 + thing.at));
@@ -732,24 +1182,33 @@ export function createStreet() {
 				const [glow, half] = thing.wide ? [0, 5.5] : thing.span === undefined ? [middle, 2] : [((thing.lane + thing.span) / 2) * LANE_WIDTH, 3.2];
 				glowOnRoad(glow, (thing.span === undefined ? near : y) - (thing.way ? 0.3 : 1), half, thing.way ? 2.4 : 3.2, DANGER, 1.15 * beat * sprintPop);
 			}
+			layRigidBodies(run);
 		},
 
-		/** The truck on the title: right behind him, snapping. gone: 0 to 1, as it is left behind when a run starts. */
-		layChaser(time, gone, calm) {
-			const jolt = calm ? 0 : 1;
-			const lunge = Math.max(0, Math.sin(time * 2.1)) ** 3 * 0.55 * jolt;
-			const y = 2.7 - lunge + 130 * gone * gone;
-			const rock = turnTimes(turnAbout([0, 1, 0], Math.sin(time * 5.3) * 0.022 * jolt), turnAbout([1, 0, 0], (-0.05 + Math.sin(time * 7.9) * 0.014) * jolt));
-			const at = [0.36, y, 0.06 + Math.abs(Math.sin(time * 9)) * 0.05 * jolt], heat = 0.62 + 0.10 * Math.sin(time * 8);
-			things.truck.place(rock, at, 1.52, DANGER, heat);
-			for (const [name, own, from, share = 1] of HABITS.truck(time, 0, 9, 3, -0.4)) things[name].place(turnTimes(rock, own), plus(at, turned(rock, from), 1.52), 1.52 * share, DANGER, heat);
-			glowOnRoad(0.34, y - 1.6, 2.8, 4.2, DANGER, 1.4 * (1 - gone));
-			// The customer, in the air before them, wings wide for the box he throws.
-			if (gone < 0.3) {
-				const { wings, lift, nod } = hover(time * (calm ? 0.5 : 1));
-				const turn = turnTimes(turnAbout(Z, -0.35), turnTimes(turnAbout(Y, -0.13 + Math.sin(time * 1.7) * 0.07), turnAbout(X, nod)));
-				layOwl(turn, [0.72 + gone * 9 + Math.sin(time * 1.1) * 0.015, -0.1, 0.81 + Math.sin(time * 1.9) * 0.025 + lift], 0.55, 1.2, wings);
+		/** After the best runs he stands on its head: top dog. It rolls its eyes up at him, its mouth full of snacks. rise: 0 to 1. */
+		layThrone(time, rise) {
+			const { size, high } = THRONE, sulk = Math.sin(time * 1.3) * 0.02;
+			const turn = turnTimes(turnAbout(Z, -0.12), turnAbout([0, 1, 0], sulk));
+			const at = [0, -0.5, high * (rise - 1)];
+			things.chaser.place(turn, at, size, DANGER, 0.55);
+			for (const [name, own, from, share = 1] of [['chaserJaw', STILL, [0, 0, 0.5 + Math.abs(sulk) * 2]], ...HABITS.truck(time, 0, 9, 1, -9).slice(1)]) {
+				const look = name === 'bullPupil' ? [0, 0, 0.13] : [0, 0, 0];
+				things[name].place(turnTimes(turn, own), plus(at, turned(turn, plus(from, look)), size), size * share, DANGER, 0.7);
 			}
+			for (const [x, z, yaw] of [[-0.45, 0.9, 0.5], [0.1, 1.0, -0.3], [0.6, 0.9, 0.7]]) things.box.place(turnTimes(turnAbout(Z, yaw), turnAbout([0, 1, 0], yaw * 0.6)), plus(at, turned(turn, [x, -0.1, z]), size), 0.95 * size, SNACK, 1.2);
+		},
+
+		/** It leans in and snaps at the snack. gone: 0 to 1, as it is left behind when a run starts. */
+		layLurker(time, gone, calm, wide) {
+			if (calm) time = 1;
+			const { at: [x, y, z], size, yaw } = wide ? LURKER.wide : LURKER.tall;
+			const far = y + 130 * gone * gone, turn = turnTimes(turnAbout(Z, yaw), turnTimes(turnAbout([0, 1, 0], -0.05), turnAbout([1, 0, 0], 0.13 + 0.02 * Math.sin(time * 2.1))));
+			things.chaser.place(turn, [x, far, z], size, DANGER, 1);
+			for (const [name, own, from, share = 1] of [['chaserJaw', STILL, [0, 0, 0.06 + 0.08 * Math.sin(time * 2.1)]], ...HABITS.truck(time, 0, 9, 1, -9).slice(1)]) {
+				const look = name === 'bullPupil' ? [-0.07, -0.1, -0.07] : [0, 0, 0];
+				things[name].place(turnTimes(turn, own), plus([x, far, z], turned(turn, plus(from, look)), size), size * share, DANGER, 1);
+			}
+			if (gone < 0.18) glowOnRoad(x, far - 0.4, 2.2, 2.6, DANGER, 0.8 * (1 - gone / 0.18));
 		},
 
 		/**
@@ -768,6 +1227,11 @@ export function createStreet() {
 			flock.time = run ? run.time : time;
 			const step = Math.min(0.05, Math.max(0, dt));
 			const carrying = Boolean(aloft && !diving && lift > 0);
+			// Taking off: up they go on slack cords (rise), the cords go taut and jerk them back (haul), and they climb with all they have (work).
+			const since = LIFT_SECONDS - lift;
+			const rise = carrying ? ease(since / GRAB_SECONDS) : 0;
+			const haul = carrying && since > GRAB_SECONDS ? Math.exp(-(since - GRAB_SECONDS) * 5.5) : 0;
+			const work = carrying ? 1 - ease((since - 0.45) / 0.6) : 0;
 			const scatter = (owl, idx, reason) => {
 				const side = owl.pos[0] >= at[0] ? 1 : -1;
 				const spread = 0.65 + 0.55 * hash(idx, Math.floor(time * 10));
@@ -791,6 +1255,7 @@ export function createStreet() {
 				flock.roster.length = 0;
 			}
 			flock.carrying = carrying;
+			flock.beat += step * (carrying ? 1.55 + 1.2 * work : 1.18);
 
 			const targetCount = carrying ? CREW : crew;
 			if (!carrying && flock.roster.length > targetCount) {
@@ -813,12 +1278,12 @@ export function createStreet() {
 			const crownZ = crown ? crown[2] + 0.42 : at[2] + 1.95;
 			const packTop = bag ? bag.center : [at[0], at[1] - 0.35, at[2] + 0.9];
 			// None behind him: what is there dissolves, so that no hazard he has passed hides him.
-			// Fan the four lifting owls outside his ears so their cords stay clear of ears and goggles.
+			// They fly like geese, a V wide enough to leave the sky before him free.
 			const liftRig = [
-				[-0.72, 0.22, 0.86],
-				[0.72, 0.22, 0.86],
-				[-1.08, 0.12, 1.04],
-				[1.08, 0.12, 1.04],
+				[-1.05, 0.50, 1.28],
+				[1.05, 0.50, 1.28],
+				[-1.78, 0.05, 0.98],
+				[1.78, 0.05, 0.98],
 			];
 			const escortRig = [
 				[-0.78, 0.30, 1.56],
@@ -830,14 +1295,15 @@ export function createStreet() {
 
 			flock.roster.forEach((owl, i) => {
 				const side = i % 2 ? 1 : -1;
-				const beat = time * (carrying ? 1.55 : 1.18) + phases[i & 3];
+				const beat = flock.beat + phases[i & 3];
 				const { wings, lift: bob, nod } = hover(beat);
 				let goal;
 				if (carrying) {
 					const [ox, oy, oz] = liftRig[i & 3];
 					// Separate inner/outer X clamps so owls never stack when Wonton flies along a kerb lane.
-					const limit = i < 2 ? 2.85 : 3.25;
-					goal = [Math.max(-limit, Math.min(limit, packTop[0] + ox)), packTop[1] + oy, Math.max(crownZ + 0.18 * (i >> 1), packTop[2] + oz) + bob * 0.9];
+					const limit = i < 2 ? 3.2 : 3.9;
+					const spread = 0.62 + 0.38 * ease((since - 0.3) / 0.5);
+					goal = [Math.max(-limit, Math.min(limit, packTop[0] + ox * spread)), packTop[1] + oy, packTop[2] + 0.45 + (oz - 0.45) * rise - 0.22 * haul + bob * (0.9 + 0.8 * work)];
 				} else {
 					const [ox, oy, oz] = escortRig[i & 3];
 					// Softly tuck outer escort owls inward near road edges so curb delivery windows stay 100% clear.
@@ -845,7 +1311,7 @@ export function createStreet() {
 					goal = [x, at[1] + oy, at[2] + oz + bob + 0.06 * Math.sin(time * 3.4 + i * 1.7)];
 				}
 				if (owl.join < 1) {
-					owl.join = Math.min(1, owl.join + step / (carrying ? 0.22 : 0.55));
+					owl.join = Math.min(1, owl.join + step / (carrying ? GRAB_SECONDS : 0.55));
 					const k = ease(owl.join);
 					const arc = Math.sin(k * Math.PI) * 0.65;
 					owl.pos = [
@@ -865,19 +1331,23 @@ export function createStreet() {
 				const scale = carrying ? 0.52 : 0.44;
 				const yaw = Math.PI + side * (carrying ? 0.14 : 0.10);
 				const bank = side * (carrying ? 0.15 : 0.08 * Math.sin(time * 2.6 + i));
-				const pitch = carrying ? -nod - 0.16 : -nod - 0.05;
+				const pitch = carrying ? -nod - 0.16 + 0.42 * work : -nod - 0.05;
 				const turn = turnTimes(turnAbout(Z, yaw), turnTimes(turnAbout(Y, bank), turnAbout(X, pitch)));
 				layOwl(turn, owl.pos, scale, carrying ? 1.2 : 1.12, wings);
 				things[owl.stall + 'Hat'].place(turn, owl.pos, scale, DOOR, carrying ? 1.2 : 1.12);
 
-				// Draw a taut carrying cord from this owl's talons to its outer strap on the bag, once it is there to pull.
-				if (carrying && bag && sprites && owl.join > 0.85) {
+				// The cord from her talons to his bag: it hangs in a bow until she has flown it out, and hums for a moment as it goes taut.
+				if (carrying && bag && sprites) {
 					const raw = bag.strap(i);
 					const anchor = [raw[0] + side * 0.05, raw[1] - 0.02, raw[2] - 0.03];
 					const talon = [owl.pos[0], owl.pos[1], owl.pos[2] + 0.03];
-					const dx = talon[0] - anchor[0], dy = talon[1] - anchor[1], dz = talon[2] - anchor[2];
-					sprites.loose([...anchor, 0.022], [dx, dy, dz, 3], [0.72, 1.0, 0.86], 2.2);
-					sprites.loose([...anchor, 0.055], [0, 0, 0, 0], SNACK, 2.4);
+					const slack = 0.42 * (1 - rise), hum = 0.05 * haul * Math.sin(since * 70 + i);
+					const point = (t) => anchor.map((v, k) => v + (talon[k] - v) * t + 4 * t * (1 - t) * (k === 2 ? -slack : k === 0 ? side * slack * 0.6 + hum : 0));
+					for (let n = 0; n < 6; n++) {
+						const [a, b] = [point(n / 6), point((n + 1) / 6)];
+						sprites.loose([...a, 0.012], [b[0] - a[0], b[1] - a[1], b[2] - a[2], 3], [0.42, 1.0, 0.76], 0.9 + 2.6 * haul);
+					}
+					sprites.loose([...anchor, 0.05 + 0.06 * haul], [0, 0, 0, 0], [0.7, 1, 0.88], 2 + 4 * haul);
 				}
 			});
 
@@ -924,18 +1394,18 @@ export function createStreet() {
 			});
 		},
 
-		/** Who meets him at the end: his customers after a good run, or two of those he ran into, laughing. since: seconds after it. */
-		layGuests(time, since, proud, wide) {
+		/** Who meets him at the end: his customers after a good run, one at his side and one on each paw, or two of those he ran into, laughing. since: seconds after it. */
+		layGuests(time, perches, since, proud, wide) {
 			if (proud) {
-				CUSTOMERS.forEach(([stall, onWide, onTall, scale], i) => {
+				CUSTOMERS.forEach(([stall, over, scale], i) => {
 					const here = ease((since - 0.2 - i * 0.16) / 0.4);
 					if (here === 0) return;
-					const [x, y, z] = wide ? onWide : onTall;
+					const [x, y, z] = plus(over, perches[i]);
 					const beat = time * 5.2 + i * 1.9;
-					// Asymmetric fast-down / slower-up hover flap with compact spread so cheering guests stay clear of the pup.
+					// Asymmetric fast-down / slower-up hover flap with compact spread so cheering guests stay close to him.
 					const flap = (late) => { const t = beat * 2 - late; return t - 0.38 * Math.cos(t); };
 					const feathers = [0, 0.32, 0.64];
-					const turn = turnTimes(turnAbout(Z, -0.24 * Math.sign(x)), turnAbout(Y, 0.14 * Math.sin(beat)));
+					const turn = turnTimes(turnAbout(Z, -0.24 * Math.sign(x) * (i ? 1 : 0)), turnAbout(Y, 0.14 * Math.sin(beat)));
 					const at = [x + Math.sign(x) * (1 - here) * 2, y, z + Math.abs(Math.sin(beat)) * 0.09 - 0.028 * Math.cos(flap(0.7))];
 					const wings = () => ({
 						raise: feathers.map((late) => 0.04 + 0.42 * Math.cos(flap(late))),

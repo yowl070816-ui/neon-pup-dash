@@ -2,7 +2,7 @@
 import { drawInstances, drawInto, dropTarget, loadArrays, loadPicture, lookAt, makeMesh, makeProgram, makeTarget, orthographic, plus, times, turnAbout, turned, turnTimes, unit, use } from './gl.js';
 import { createPupMoves } from './pupMoves.js';
 import { SHOP_KINDS } from './dodgeThrowSmash.js';
-import { Instances, STANDING, createStreet } from './street.js';
+import { Instances, LAMPS, STANDING, createStreet } from './street.js';
 import { RUSH, SLOT_COLORS, lookOf, mix, scaled } from './palette.js';
 import * as glsl from './shaders.js';
 
@@ -13,6 +13,39 @@ const PIXELS = 3.7e6;
 const PHONE_PIXELS = 1.6e6;
 /** Seconds a snack takes from the road over his head into the bag. */
 const FLIGHT = 0.3;
+
+/** Finds the street lamp of a shop, marks it, and repeats it at the end of the mesh, to be drawn alone. Also finds what runs along the front above a man's head: from and to where. */
+function frontOf(arrays, stands) {
+	const { position, index, part } = arrays;
+	const lamp = [], spans = [];
+	for (let t = 0; t < index.length; t += 3) {
+		const corners = [0, 1, 2].map((k) => [...position.subarray(index[t + k] * 3, index[t + k] * 3 + 3)]);
+		if (corners.every(([x, y, z]) => Math.abs(y - stands) < 0.15 && (z < 4.55 ? Math.abs(x + 2.05) < 0.16 : x < -1.98 && z < 5.6))) lamp.push(...index.subarray(t, t + 3));
+		const [low, high] = [Math.min, Math.max].map((most) => most(...corners.map(([, y]) => y)));
+		if (high - low > 1.2 && corners.every(([, , z]) => z > 1.9 && z < 4.8) && corners.some(([x]) => x < -0.5)) spans.push([low, high]);
+	}
+	for (const i of lamp) part[i * 4] = 13;
+	const first = index.length;
+	arrays.index = new Uint32Array(first + lamp.length);
+	arrays.index.set(index);
+	arrays.index.set(lamp, first);
+	return { first, count: lamp.length, spans };
+}
+
+/** The box round each thing, from its own mesh: [low corner, high corner]. */
+function boxesOf({ info, arrays: { position, index } }) {
+	return Object.fromEntries(Object.entries(info.things).map(([name, { first, count }]) => {
+		const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+		for (let i = first; i < first + count; i++) {
+			for (let k = 0; k < 3; k++) {
+				const v = position[index[i] * 3 + k];
+				box[0][k] = Math.min(box[0][k], v);
+				box[1][k] = Math.max(box[1][k], v);
+			}
+		}
+		return [name, box];
+	}));
+}
 
 export async function createStage(canvas, onProgress = () => {}) {
 	const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
@@ -25,6 +58,8 @@ export async function createStage(canvas, onProgress = () => {}) {
 	for (const [name, vertex, fragment] of [
 		['thing', 'THING', 'THING'], ['thingShadow', 'THING', 'DARK'], ['pup', 'PUP', 'PUP'], ['pupShadow', 'PUP', 'DARK'], ['pool', 'POOL', 'POOL'], ['road', 'ROAD', 'ROAD'],
 		['holo', 'THING', 'HOLO'], ['sky', 'FULL', 'SKY'], ['tower', 'TOWER', 'TOWER'], ['sprite', 'SPRITE', 'SPRITE'], ['shrink', 'FULL', 'SHRINK'], ['grow', 'FULL', 'GROW'], ['lens', 'FULL', 'LENS'], ['smooth', 'FULL', 'SMOOTH'], ['show', 'FULL', 'SHOW'],
+		['air', 'FULL', 'AIR'], ['settle', 'FULL', 'SETTLE'], ['weather', 'FULL', 'WEATHER'], ['water', 'FULL', 'WATER'],
+		['gasFlow', 'FULL', 'GASFLOW'], ['gasPress', 'FULL', 'GASPRESS'], ['gasEven', 'FULL', 'GASEVEN'], ['gasBurn', 'FULL', 'GASBURN'],
 	]) programs[name] = makeProgram(gl, name, glsl.UNIFORMS, glsl[vertex + '_VERTEX'], glsl[fragment + '_FRAGMENT']);
 
 	let loaded = 0;
@@ -40,20 +75,23 @@ export async function createStage(canvas, onProgress = () => {}) {
 	const picture = (name, options) => fetchOne(loadPicture(gl, `art/${name}.webp`, { largest: small ? 1024 : 2048, ...options }));
 	const arrays = (name) => fetchOne(loadArrays(`art/${name}.bin`));
 	const flat = { srgb: false };
-	const [pup, moves, props, propsColor, propsLight, stalls, stallsColor, stallsLight, skin, surface, relief, roadColor, roadRelief, ...shopParts] = await Promise.all([
-		arrays('pup'), arrays('moves'), arrays('props'), picture('props', small ? {} : { largest: 4096 }), picture('props-light', flat), arrays('stalls'), picture('stalls'), picture('stalls-light', flat),
+	const [pup, moves, props, propsColor, propsLight, stalls, stallsColor, stallsLight, chaser, chaserColor, chaserLight, skin, surface, relief, roadColor, roadRelief, ...shopParts] = await Promise.all([
+		arrays('pup'), arrays('moves'), arrays('props'), picture('props', small ? {} : { largest: 4096 }), picture('props-light', flat), arrays('stalls'), picture('stalls'), picture('stalls-light', flat), arrays('chaser'), picture('chaser'), picture('chaser-light', flat),
 		picture('pup-skin'), picture('pup-surface', flat), picture('pup-relief', flat),
 		picture('road', { repeat: true }), picture('road-relief', { srgb: false, repeat: true }),
 		...Array.from({ length: SHOP_KINDS }, (_, i) => [arrays(`shop${i}`), picture(`shop${i}`), picture(`shop${i}-light`, flat), picture(`shop${i}-pool`, flat)]).flat(),
 	]);
 	const shops = Array.from({ length: SHOP_KINDS }, (_, i) => {
 		const [mesh, color, light, pool] = shopParts.slice(i * 4, i * 4 + 4);
-		const parts = bigFirst(mesh.arrays);
-		return { mesh: makeMesh(gl, mesh.arrays, true), parts, color, light, pool };
+		const parts = bigFirst(mesh.arrays), front = frontOf(mesh.arrays, LAMPS[i]);
+		const made = makeMesh(gl, mesh.arrays, true);
+		made.count = front.first;
+		return { mesh: made, arrays: mesh.arrays, front, parts, color, light, pool };
 	});
 	const sheets = [
 		{ things: props.info.things, mesh: makeMesh(gl, props.arrays, true), look: { uColor: propsColor, uBaked: propsLight } },
 		{ things: stalls.info.things, mesh: makeMesh(gl, stalls.arrays, true), look: { uColor: stallsColor, uBaked: stallsLight } },
+		{ things: chaser.info.things, mesh: makeMesh(gl, chaser.arrays, true), look: { uColor: chaserColor, uBaked: chaserLight } },
 	];
 	const pupMesh = makeMesh(gl, pup.arrays);
 	const bare = pup.info.bare;
@@ -62,25 +100,97 @@ export async function createStage(canvas, onProgress = () => {}) {
 	const nothing = gl.createVertexArray();
 
 	const move = createPupMoves(pup.info, moves);
-	const street = createStreet();
+	const street = createStreet({ ...boxesOf(props), ...Object.assign({}, ...shops.map(({ front, arrays }, i) => boxesOf({ info: { things: { ['lamp' + i]: front } }, arrays }))) }, shops.map(({ front }) => front.spans));
 	const sprites = new Instances(256);
 	const shadow = makeTarget(gl, small ? 1024 : 2048, small ? 2048 : 4096, { format: 'depth' });
 	const streetLight = makeTarget(gl, 128, 1024, { mips: true });
 	const snacks = Array.from({ length: 5 }, () => ({ from: null, age: 0, off: [0, 0, 0], speed: [0, 0, 0], was: null }));
+	const gas = { flow: twin(112, 98), press: twin(112, 98), burn: twin(288, 252), at: null, due: 0, ahead: [0, 0] };
+	const water = { waves: twin(128, 384), due: 0, was: null, tick: 0 };
+	for (const { texture } of water.waves) {
+		gl.bindTexture(gl.TEXTURE_2D, texture);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+	}
 	let size = null;
+
+	/** Two pictures of the same thing: one is read while the other is drawn. */
+	function twin(width, height) {
+		return [makeTarget(gl, width, height), makeTarget(gl, width, height)];
+	}
+
+	/** One step of a simulation: draws into the second of a pair, which then is the first. */
+	function into(pair, program, values) {
+		drawInto(gl, pair[1]);
+		full(program, { uTexel: [1 / pair[1].width, 1 / pair[1].height], ...values });
+		pair.reverse();
+	}
+
+	/** Moves the water on the road on in even steps. press: how hard he stands on it; splashes: what fell into it. */
+	function ripple(distance, dt, x, press, splashes, rain) {
+		if (water.was === null || Math.abs(distance - water.was) > 6) water.was = distance;
+		water.due = Math.min(water.due + dt, 3 / 60);
+		const steps = Math.floor(water.due * 60 + 0.01);
+		if (!steps) return;
+		water.due -= steps / 60;
+		for (let n = 1; n <= steps; n++) {
+			const uSplash = new Float32Array(16);
+			if (n === 1) splashes.splice(0, 4).forEach((splash, i) => uSplash.set([splash.x, splash.y, splash.strength], i * 4));
+			water.tick = (water.tick + 1) % 9973;
+			const at = water.was + ((distance - water.was) * n) / steps;
+			into(water.waves, programs.water, { uWater: water.waves[0].texture, uWave: [((at % 25.6) + 25.6) % 25.6, water.tick], uKeep: [x, 0, press, rain], uSplash });
+		}
+		water.was = distance;
+	}
+
+	/** How much of a lane change the flame trails behind him: 0 clings to him, 1 stays where it was. */
+	const TRAILS = 0.38;
+
+	/** Moves the turbo flame on in even steps, so that it burns alike on every screen. */
+	function burn({ x, z, strength, blast, draw }, dt, time) {
+		if (!gas.at || Math.abs(gas.at[0] - x) > 3) {
+			gl.clearColor(0, 0, 0, 1);
+			for (const target of [...gas.flow, ...gas.press, ...gas.burn]) {
+				drawInto(gl, target);
+				gl.clear(gl.COLOR_BUFFER_BIT);
+			}
+			gas.at = [x, z];
+			gas.due = 0;
+		}
+		gas.due = Math.min(gas.due + dt, 3 / 60);
+		const steps = Math.floor(gas.due * 60 + 0.01);
+		// Between two steps he is already a little further on.
+		gas.ahead = steps ? [0, 0] : [((x - gas.at[0]) * TRAILS) / 4.8, (z - gas.at[1]) / 4.2];
+		if (!steps) return;
+		gas.due -= steps / 60;
+		// He drags some of the air along when he changes lanes.
+		const step = [((x - gas.at[0]) / steps) * TRAILS, (z - gas.at[1]) / steps];
+		const { flow, press, burn: fire } = gas;
+		for (let n = 1; n <= steps; n++) {
+			const now = {
+				uTime: (time % 1000) - (steps - n) / 60, uMove: [...step, -(gas.at[1] + step[1] * n) - 0.05, 1 / 60],
+				uFire: [strength, blast, draw], uHis: [step[0] * 60, step[1] * 60],
+			};
+			into(flow, programs.gasFlow, { ...now, uGas: flow[0].texture, uFlame: fire[0].texture });
+			for (let i = 0; i < 16; i++) into(press, programs.gasPress, { ...now, uGas: flow[0].texture, uFlame: press[0].texture, uFirst: i ? 0 : 1 });
+			into(flow, programs.gasEven, { uGas: flow[0].texture, uFlame: press[0].texture });
+			into(fire, programs.gasBurn, { ...now, uGas: flow[0].texture, uFlame: fire[0].texture });
+		}
+		gas.at = [x, z];
+	}
 
 	function fit(width, height, quality) {
 		const key = `${width}x${height}@${quality}`;
 		if (size?.key === key) return;
-		if (size) for (const target of [size.scene, size.clean, size.mirror, size.lens, size.smooth, ...size.halves]) dropTarget(gl, target);
+		if (size) for (const target of [size.scene, size.clean, size.lit, ...size.air, size.mirror, size.lens, size.smooth, ...size.halves]) dropTarget(gl, target);
 		let larger = Math.min(small ? 1 : 1.5, Math.sqrt((small ? PHONE_PIXELS : PIXELS) / (width * height)));
 		if (Math.abs(larger - 1) < 0.03) larger = 1; // almost the same would only blur it
 		const [w, h] = [width, height].map((side) => Math.max(2, Math.round(side * quality * larger)));
 		const [mirrorW, mirrorH] = [width, height].map((side) => Math.max(1, Math.round((side * quality * Math.min(1, larger)) / 2)));
 		const samples = Math.min(quality < 0.7 ? 2 : 4, gl.getParameter(gl.MAX_SAMPLES));
-		size = { key, w, h, scene: makeTarget(gl, w, h, { samples, depth: true }), clean: makeTarget(gl, w, h), mirror: makeTarget(gl, mirrorW, mirrorH, { mips: true, depth: true }), lens: makeTarget(gl, w, h, { format: 'screen' }), smooth: makeTarget(gl, w, h, { format: 'screen' }), halves: [] };
+		size = { key, w, h, scene: makeTarget(gl, w, h, { samples, depth: true }), clean: makeTarget(gl, w, h, { depth: 'read' }), lit: makeTarget(gl, w, h, { mips: true }), air: twin(...[w, h].map((side) => Math.ceil(side / (small ? 4 : 3)))), mirror: makeTarget(gl, mirrorW, mirrorH, { mips: true, depth: true }), lens: makeTarget(gl, w, h, { format: 'screen' }), smooth: makeTarget(gl, w, h, { format: 'screen' }), halves: [] };
 		for (let i = 1; i <= 6; i++) size.halves.push(makeTarget(gl, Math.max(2, w >> i), Math.max(2, h >> i)));
 	}
+
 
 	function full(program, values) {
 		use(gl, program, values);
@@ -141,16 +251,22 @@ export async function createStage(canvas, onProgress = () => {}) {
 		const rim = playing ? plus(common.uRimColor, [2.6, 2.8, 3.2]) : common.uRimColor;
 		drawPup({ ...values, uRim: rim, uFlash: scene.pupFlash, uWind: scene.wind }, programs.pup, mirrored ? 0 : scene.shells);
 		use(gl, programs.thing, values, { uIsShop: 0, uSlots: SLOTS, uGlow: 1 });
-		drawProps([...STANDING, 'lanterns', 'airship', ...GATES], programs.thing);
-		use(gl, programs.thing, { uIsShop: 1, uFogDepth: common.uFogDepth });
+		drawProps([...STANDING, ...(scene.backdrop[2] > 0.5 ? [] : ['lanterns', 'airship']), ...GATES], programs.thing);
+		use(gl, programs.thing, { uIsShop: 1, uFogDepth: scene.playing ? 0.07 : common.uFogDepth, ...street.wrecks(scene.distance) });
 		shops.forEach((shop, i) => {
 			use(gl, programs.thing, { uColor: shop.color, uBaked: shop.light });
 			drawShops(shop, street.shops[i], mirrored, scene.quality);
 		});
+		use(gl, programs.thing, { uDented: 0 });
+		shops.forEach(({ mesh, front, color, light }, i) => {
+			const { data, count } = street.things['lamp' + i];
+			if (count) use(gl, programs.thing, { uColor: color, uBaked: light });
+			drawInstances(gl, mesh, data, count, front.first, front.count);
+		});
 		use(gl, programs.tower, values);
 		drawInstances(gl, loose, street.towers.data, street.towers.count, 0, 30);
 		if (!mirrored) {
-			use(gl, programs.road, values, { uRoadColor: roadColor, uRoadRelief: roadRelief, uReflection: size.mirror.texture });
+			use(gl, programs.road, values, { uWater: water.waves[0].texture, uRoadColor: roadColor, uRoadRelief: roadRelief, uReflection: size.mirror.texture });
 			gl.bindVertexArray(road.vao);
 			gl.drawElements(gl.TRIANGLES, road.count, gl.UNSIGNED_INT, 0);
 		}
@@ -165,7 +281,8 @@ export async function createStage(canvas, onProgress = () => {}) {
 		use(gl, programs.holo, values);
 		for (const [name, { data, count }] of Object.entries(street.holos)) drawInstances(gl, sheets[0].mesh, data, count, props.info.things[name].first, props.info.things[name].count);
 		gl.disable(gl.CULL_FACE);
-		use(gl, programs.sprite, values);
+		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // only the marks on the road have an alpha: the rest is light
+		use(gl, programs.sprite, values, { uFlame: gas.burn[0].texture, uHis: gas.ahead });
 		drawQuads(sprites);
 		gl.depthMask(true);
 		gl.disable(gl.BLEND);
@@ -230,8 +347,9 @@ export async function createStage(canvas, onProgress = () => {}) {
 				if (scene.crew) street.layCrew({ ...scene.crew, time, dt, run, bag: move.bag, crown: move.crown, sprites });
 				if (scene.finishAt) street.layWelcome(scene.finishAt - distance, run.fed, time);
 			}
-			if (scene.chaser) street.layChaser(time, ...scene.chaser);
-			if (scene.guests) street.layGuests(time, ...scene.guests);
+			if (scene.chaser) street.layLurker(time, ...scene.chaser);
+			if (scene.throne) street.layThrone(time, scene.throne);
+		if (scene.guests) street.layGuests(time, [move.crown, move.hand(-1), move.hand(1)], ...scene.guests);
 			street.layBoxes([...pack(dt, scene.boxes, scene.playing), ...scene.looseBoxes]);
 			const { at: boardAt } = move.board;
 			if (scene.turbo > 0.02) street.glowOnRoad(boardAt[0], 1.5, 4, 7, RUSH, scene.turbo * 2.4);
@@ -245,12 +363,18 @@ export async function createStage(canvas, onProgress = () => {}) {
 				uFogDepth: 0.018, uStreet: streetLight.texture, uShadow: shadow.texture, uShadowView: shadowView,
 				uSignA: look.signs[0], uSignB: look.trims[0], uRimColor: plus(scaled(look.edges[0], 1.4), RUSH, scene.turbo * 4),
 				uEdgeA: mix(look.edges[0], [1, 0.55, 0.08], sprint), uEdgeB: mix(look.edges[1], [1, 0.55, 0.08], sprint), uLine: mix([0.75, 0.8, 1], [1, 0.7, 0.2], sprint),
-				uSprint: sprint, uCalm: scene.playing ? 1 : 0.3, uDusk: scene.dusk, uPupX: scene.pup.x, uAloft: scene.pup.aloft ? 1 : 0, uMoon: unit(scene.moon), uMoonSize: scene.moonSize,
+				uSprint: sprint, uCalm: scene.playing ? 1 : 0.3, uLit: scene.playing ? scene.lit : 0, uDusk: scene.dusk, uPupX: scene.pup.x, uAloft: scene.pup.aloft ? 1 : 0, uMoon: unit(scene.moon), uMoonSize: scene.moonSize,
+				uLamp: scene.flame ? [scene.flame.x, -0.1, scene.flame.z + 1.3, (scene.flame.strength + scene.flame.blast * 0.35) * (2.5 + 0.3 * Math.sin(time * 9) * Math.sin(time * 5.3))] : [0, 0, 0, 0],
+				uWave: [((distance % 25.6) + 25.6) % 25.6, 0],
 			};
 
 			gl.disable(gl.BLEND);
-			gl.enable(gl.DEPTH_TEST);
 			gl.disable(gl.CULL_FACE);
+			gl.disable(gl.DEPTH_TEST);
+			if (scene.flame) burn(scene.flame, dt, time);
+			else gas.at = null;
+			ripple(distance, dt, boardAt[0], 0.10 * Math.exp(-Math.max(0, boardAt[2] - 0.12) * 5) * Math.min(1, scene.pup.speed / 12), scene.splashes, scene.rain ? 0.012 : 0);
+			gl.enable(gl.DEPTH_TEST);
 			drawInto(gl, shadow);
 			gl.clear(gl.DEPTH_BUFFER_BIT);
 			const dark = { uView: shadowView, uBend: [0, 0], uMirror: 1, uEye: view.eye };
@@ -286,10 +410,20 @@ export async function createStage(canvas, onProgress = () => {}) {
 			gl.disable(gl.DEPTH_TEST);
 			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, size.scene.frame);
 			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, size.clean.frame);
-			gl.blitFramebuffer(0, 0, size.w, size.h, 0, 0, size.w, size.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+			gl.blitFramebuffer(0, 0, size.w, size.h, 0, 0, size.w, size.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+
+			const seen = { ...common, uDepth: size.clean.depth, uAspect: width / height };
+			into(size.air, programs.air, { ...seen, uShare: view.zoom });
+			into(size.air, programs.settle, { ...seen, uAir: size.air[0].texture });
+			drawInto(gl, size.lit);
+			full(programs.weather, { ...seen, uPicture: size.clean.texture, uAir: size.air[0].texture, uBack: scene.backdrop });
 
 			const { halves } = size;
-			let from = size.clean;
+			if (scene.far) {
+				gl.bindTexture(gl.TEXTURE_2D, size.lit.texture);
+				gl.generateMipmap(gl.TEXTURE_2D);
+			}
+			let from = size.lit;
 			halves.forEach((half, i) => {
 				drawInto(gl, half);
 				full(programs.shrink, { uPicture: from.texture, uTexel: [1 / from.width, 1 / from.height], uFirst: i === 0 ? 1 : 0 });
@@ -312,7 +446,8 @@ export async function createStage(canvas, onProgress = () => {}) {
 			drawInto(gl, size.lens);
 			full(programs.lens, {
 				uKeep: [(feet[0] + head[0]) / 2, (feet[1] + head[1]) / 2, tall * 0.5 * height / width, tall * 0.62],
-				uPicture: size.clean.texture, uBloom: halves[0].texture, uCenter: scene.focus, uRush: scene.rush, uTime: time % 10, uBright: scene.bright,
+				uDepth: size.clean.depth, uUnview: view.back, uEye: view.eye, uFar: scene.far,
+				uPicture: size.lit.texture, uBloom: halves[0].texture, uCenter: scene.focus, uRush: scene.rush, uTime: time % 10, uBright: scene.bright,
 				uTint: scene.flash, uAspect: width / height,
 			});
 			const uTexel = [1 / size.w, 1 / size.h];

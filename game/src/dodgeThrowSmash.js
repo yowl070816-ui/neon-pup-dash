@@ -2,7 +2,7 @@
 import { RUN_SECONDS, difficultyAt } from './risingDifficulty.js';
 
 /** What each thing pays, before the combo multiplies it. */
-const POINTS = { box: 10, rush: 200, owlFed: 150, close: 75, smash: 60, move: 120, sky: 90 };
+const POINTS = { box: 10, rush: 200, owlFed: 150, close: 75, smash: 60, move: 120, sky: 45, allStars: 400 };
 /** More for every box in a row that a full bag has no room for. */
 const SPARE_BONUS = 15;
 export const LANE_WIDTH = 2.3;
@@ -16,10 +16,16 @@ const TURBO_SPEED = 1.14;
 const AWAKE_SECONDS = 4;
 /** Owls he fed by hand fly along with him. This many can lift him: jump, and once more in the air. */
 export const CREW = 4;
-export const LIFT_SECONDS = 2.2;
+export const LIFT_SECONDS = 3.3;
 export const LIFT_HEIGHT = 4;
-/** What hangs in the sky for him, from so long after he takes off, so far apart. */
-const SKY_BOXES = { first: 0.5, every: 0.27, many: 6 };
+/** They grab his bag and climb until the cords are taut: only then does he go up. */
+export const GRAB_SECONDS = 0.26;
+/** Stars hang in the sky for him, from so long after he takes off, so far apart: three to a lane, one on the way to the next. A power waits behind the last. */
+const STARS = { first: 0.82, every: 0.145, many: 15 };
+/** What he finds on the way and has for a while. A shield stays until something hits it. */
+export const POWERS = ['magnet', 'shield', 'double'];
+export const POWER_SECONDS = 6;
+const POWER_ROWS = { first: 8, every: 11, last: RUN_SECONDS - 5 };
 /** Down in the air dives: where he lands, everything this close ahead is thrown out of the way. */
 const DIVE_SPEED = 32;
 const DIVE_REACH = 0.6;
@@ -82,7 +88,8 @@ export function startRun(seed = 1, start = 0) {
 		time: 0, distance: 0, ridden: 0, speed: 12, over: false,
 		lane: 0, x: 0, y: 0, vy: 0, slide: 0, stun: 0, safe: 0,
 		wish: null, wishLeft: 0, pressed: -9, charge: 0, turbo: 0, chain: 0, smashes: 0,
-		crew: 0, lift: 0, aloft: false, diving: false, lifts: 0, dives: 0,
+		crew: 0, lift: 0, aloft: false, diving: false, lifts: 0, dives: 0, stars: 0,
+		magnet: 0, double: 0, shield: false, powers: 0, luck: seededRandom(seed ^ 0x5eed), lastPower: null, nextPower: POWER_ROWS.first,
 		boxes: 0, spare: 0, combo: 0, points: 0,
 		fed: 0, perfects: 0, rushes: 0, bestCombo: 0, crashes: 0, bumps: [], closeCalls: 0, handFed: false,
 		things: [], flights: [], events: [], pathLane: 0, rows: 0, windows: Math.abs(Math.floor(seed)), pace: 0, swerved: -9, landing: false, nextRowAt: 42,
@@ -92,7 +99,7 @@ export function startRun(seed = 1, start = 0) {
 }
 
 export function multiplier(run) {
-	return (1 + Math.min(run.combo, MAX_COMBO)) * (run.level.sprint ? 2 : 1);
+	return (1 + Math.min(run.combo, MAX_COMBO)) * (run.level.sprint ? 2 : 1) * (run.double > 0 ? 2 : 1);
 }
 
 export function scoreOf(run) {
@@ -135,6 +142,9 @@ export function stepRun(run, dt) {
 		run.turbo = 0;
 		run.safe = 0.8;
 		run.events.push({ type: 'calm' });
+	}
+	for (const power of ['magnet', 'double']) {
+		if (run[power] > 0 && (run[power] = Math.max(0, run[power] - dt)) === 0) run.events.push({ type: 'powerOff', power });
 	}
 	const cruise = level.speed * (run.stun > 0 ? 0.4 : run.turbo > 0 ? TURBO_SPEED : 1);
 	run.speed += (cruise - run.speed) * Math.min(1, dt * (run.stun > 0 ? 10 : 2.6));
@@ -203,7 +213,7 @@ export function canLift(run) {
 	return run.crew === CREW && !run.aloft && run.turbo <= 0 && run.stun <= 0 && run.time < RUN_SECONDS - LIFT_SECONDS - 0.8;
 }
 
-/** The owls take him by the bag and up over the whole street, along a line of boxes only they know of. */
+/** The owls take him by the bag and up over the whole street, along a trail of stars only they know of. */
 function takeOff(run) {
 	run.wish = null;
 	run.crew = 0;
@@ -211,20 +221,30 @@ function takeOff(run) {
 	run.aloft = true;
 	run.lifts += 1;
 	run.slide = 0;
+	run.stars = 0;
 	let lane = run.lane;
-	for (let i = 0; i < SKY_BOXES.many; i++) {
-		if (i % 2) lane = lane ? 0 : hash(run.rows, i + run.lifts) < 0.5 ? -1 : 1;
-		run.things.push({ kind: 'box', sky: true, lane, at: run.distance + run.speed * (SKY_BOXES.first + SKY_BOXES.every * i), y: LIFT_HEIGHT + 0.8 });
+	const spot = (i) => ({ sky: true, at: run.distance + run.speed * (STARS.first + STARS.every * i), y: LIFT_HEIGHT + 0.8 + 0.4 * Math.sin(i * 0.55) });
+	for (let i = 0; i < STARS.many; i++) {
+		const was = lane;
+		if (i % 4 === 3) lane = lane ? 0 : run.luck() < 0.5 ? -1 : 1;
+		run.things.push({ kind: 'box', lane: (was + lane) / 2, ...spot(i) });
 	}
+	run.things.push({ ...newPower(run), lane, ...spot(STARS.many + 0.8) });
 	run.events.push({ type: 'lift' });
 }
 
 function fly(run, dt) {
 	run.lift -= dt;
-	run.vy = 0;
-	run.y += (LIFT_HEIGHT - run.y) * Math.min(1, dt * 7);
+	const since = LIFT_SECONDS - run.lift;
+	if (since < GRAB_SECONDS) run.vy += (-1.4 - run.vy) * Math.min(1, dt * 16);
+	// Hauled up on cords he goes a little too high, comes back, and rises with every beat of their wings.
+	else run.vy += ((LIFT_HEIGHT + 0.09 * Math.sin(since * 9.7) - run.y) * 34 - run.vy * 6.8) * dt;
+	run.y = Math.max(0.3, run.y + run.vy * dt);
 	if (run.wish === 'slide') dive(run);
-	else if (run.lift <= 0) run.events.push({ type: 'letGo' });
+	else if (run.lift <= 0) {
+		run.vy = 0;
+		run.events.push({ type: 'letGo' });
+	}
 	run.lift = Math.max(0, run.lift);
 }
 
@@ -262,6 +282,7 @@ function meetThings(run) {
 		if (thing.done || ahead > 1.2) continue;
 		const beside = besideOf(run, thing);
 		if (thing.kind === 'box') catchBox(run, thing, ahead, beside);
+		else if (thing.kind === 'power') takePower(run, thing, ahead, beside);
 		else if (thing.kind === 'ramp') takeRamp(run, thing, ahead, beside);
 		else if (thing.kind !== 'window') hitHazard(run, thing, ahead, beside);
 	}
@@ -277,22 +298,40 @@ const isAwake = (run) => (run.time - run.pressed < AWAKE_SECONDS ? 1 : 0);
 
 /** A full bag still pays: each spare box more than the last. A rush order pays most. */
 function catchBox(run, box, ahead, beside) {
-	// In a turbo every box on the street flies to him.
-	if (run.turbo > 0 || (beside < 1.15 && Math.abs(box.y - (run.y + 0.8)) < 1.5)) {
+	// In a turbo every box on the street flies to him, with a magnet every golden one. What hangs in the sky does not come down.
+	const off = Math.abs(box.y - (run.y + 0.8));
+	if ((run.turbo > 0 && !box.sky) || (run.magnet > 0 && !box.rush && off < 2.8) || (beside < 1.15 && off < 1.5)) {
 		box.done = true;
 		box.taken = true;
-		if (run.boxes === MAX_BOXES) run.spare += 1;
-		else run.boxes += 1;
+		if (run.boxes < MAX_BOXES) run.boxes += 1;
+		else if (!box.sky) run.spare += 1;
+		const full = !!box.sky && ++run.stars === STARS.many;
 		if (box.rush) run.rushes += 1;
-		const points = (box.rush ? POINTS.rush : box.sky ? POINTS.sky : POINTS.box + SPARE_BONUS * Math.min(run.spare, 5)) * multiplier(run) * isAwake(run);
+		const points = (box.rush ? POINTS.rush : box.sky ? POINTS.sky + (full ? POINTS.allStars : 0) : POINTS.box + SPARE_BONUS * Math.min(run.spare, 5)) * multiplier(run) * isAwake(run);
 		run.points += points;
-		run.events.push({ type: 'catch', boxes: run.boxes, points, rush: !!box.rush, sky: !!box.sky, spare: run.spare });
+		run.events.push({ type: 'catch', boxes: run.boxes, points, rush: !!box.rush, sky: !!box.sky, row: run.stars, full, spare: run.spare });
 		if (box.rush && run.turbo <= 0 && isAwake(run) && ++run.charge === TURBO_CHARGE) {
 			run.turbo = TURBO_SECONDS;
 			run.charge = run.chain = 0;
 			run.events.push({ type: 'turbo' });
 		}
 	} else if (ahead < -1) box.done = true;
+}
+
+function takePower(run, thing, ahead, beside) {
+	if (beside < 1.15 && Math.abs(thing.y - (run.y + 0.8)) < 1.7) {
+		thing.done = thing.taken = true;
+		run.powers += 1;
+		run[thing.power] = thing.power === 'shield' ? true : POWER_SECONDS;
+		run.events.push({ type: 'power', power: thing.power });
+	} else if (ahead < -1) thing.done = true;
+}
+
+/** Never the same twice in a row. */
+function newPower(run) {
+	const choice = POWERS.filter((power) => power !== run.lastPower);
+	run.lastPower = choice[Math.floor(run.luck() * choice.length)];
+	return { kind: 'power', power: run.lastPower };
 }
 
 /** The next owl a snack can still reach, on one side or on either, and how many seconds away. */
@@ -401,6 +440,12 @@ function hitHazard(run, hazard, ahead, beside) {
 	hazard.smashed = run.time;
 	if (hazard.series) hazard.series.broken = true;
 	if (run.time > RUN_SECONDS - CLEAR_SECONDS) return; // nobody falls on the finish line: he bursts through
+	if (run.shield) {
+		run.shield = false;
+		run.safe = 1;
+		run.events.push({ type: 'shielded' });
+		return;
+	}
 	run.events.push({ type: 'crash', boxes: run.boxes });
 	run.boxes = run.spare = 0;
 	halveCombo(run);
@@ -635,6 +680,13 @@ function layWindows(run, at, gap, side, { owls }) {
 function layLine(run, path, at, gap, over) {
 	if (over) run.things.push({ kind: 'box', lane: path, at, y: 2.5 });
 	const line = run.random() < 0.6 ? 2 : 1;
+	// Now and then a power in their place, where nothing hides it, but never while an owl waits.
+	const arrival = run.time + (at - run.distance) / run.level.speed;
+	if (run.rows % 3 && arrival > run.nextPower && arrival < POWER_ROWS.last) {
+		run.nextPower = arrival + POWER_ROWS.every;
+		run.things.push({ ...newPower(run), lane: path, at: at + gap * 0.5, y: 1.1 });
+		return;
+	}
 	for (let i = 0; i < line; i++) {
 		run.things.push({ kind: 'box', lane: path, at: at + gap * (0.36 + 0.13 * i), y: 0.8 });
 	}

@@ -2,25 +2,25 @@
 
 // One family of colours each: red, gold and green light belong to hazards, snacks and the owls' windows.
 const LOOKS = [
-	{ // Lantern Row: indigo night
-		top: '#0a0630', middle: '#381f8c', low: '#a04fc0', haze: '#6646bc', ambient: '#5a50ac', key: '#ffe8d0', edges: ['#7a6cff', '#5a8cff'],
-		signs: ['#8a5cff', '#6a6cff', '#a050f0', '#5a80ff'], trims: ['#4fb0ff', '#ffc080', '#ff58d0', '#58c8f0'],
+	{ // Lantern Row: deep indigo night
+		top: '#080526', middle: '#2d1874', low: '#8a42aa', haze: '#5438a2', ambient: '#463e8c', key: '#ffe8d0', edges: ['#7a6cff', '#5a8cff'],
+		signs: ['#7e56e8', '#6064e8', '#904cd8', '#5478e8'], trims: ['#4ba4f0', '#e8b078', '#e654be', '#52b8e0'],
 	},
 	{ // Noodle Docks: deep teal water light
-		top: '#01141c', middle: '#04505e', low: '#18c09a', haze: '#0f8c84', ambient: '#1c7c80', key: '#eaf5ff', edges: ['#19c3e8', '#19c3e8'],
-		signs: ['#12c4d8', '#1fa8d0', '#20ccaa', '#2f9cf0'], trims: ['#9fe4ff', '#58a8ff', '#ff62c0', '#ffd0a0'],
+		top: '#011118', middle: '#06606e', low: '#14a686', haze: '#0d7670', ambient: '#166468', key: '#eaf5ff', edges: ['#19c3e8', '#19c3e8'],
+		signs: ['#12b0c4', '#1d94ba', '#1cb498', '#2a8cd8'], trims: ['#8ed4f0', '#5098e8', '#e85cb0', '#e8be92'],
 	},
-	{ // Arcade Hill: electric blue
-		top: '#02083e', middle: '#0c2cb4', low: '#3f7cff', haze: '#2450dc', ambient: '#2c50c0', key: '#eceaff', edges: ['#4f8dff', '#4f8dff'],
-		signs: ['#3f7cff', '#5a5cff', '#2fa0ff', '#7a7cff'], trims: ['#7fd0ff', '#e45cff', '#5ab0ff', '#d0e0ff'],
+	{ // Arcade Hill: deep electric blue
+		top: '#020838', middle: '#0c3cb0', low: '#3684f4', haze: '#2050c0', ambient: '#2248a2', key: '#eceaff', edges: ['#4f8dff', '#4f8dff'],
+		signs: ['#386ee8', '#5052e8', '#2a90e8', '#6e70e8'], trims: ['#72bfe8', '#cf54e8', '#529ce8', '#bccce8'],
 	},
-	{ // Sunrise Line: the night gives way
-		top: '#4a1450', middle: '#b83c74', low: '#ff9468', haze: '#c4587c', ambient: '#94487c', key: '#ffd8b0', edges: ['#ff9ec8', '#ff9ec8'],
-		signs: ['#e070d8', '#b478ff', '#f088b8', '#9088ff'], trims: ['#8ad0ff', '#ffe0b0', '#d45cff', '#ffc0d8'],
+	{ // Sunrise Line: rose-indigo dawn
+		top: '#3e1146', middle: '#7a2c82', low: '#e6825c', haze: '#ac4a6c', ambient: '#7a3b68', key: '#ffd8b0', edges: ['#ff9ec8', '#ff9ec8'],
+		signs: ['#ca62c4', '#9f6be8', '#dc78a8', '#807ae8'], trims: ['#7ec0eb', '#ebd0a4', '#c052e8', '#ebb0c8'],
 	},
-	{ // The final sprint: the sun is up behind the last gate, while road shadows stay cool so hazards and boxes pop
-		top: '#5c2c58', middle: '#e07848', low: '#ffd070', haze: '#d28058', ambient: '#5a4a78', key: '#ffe4b0', edges: ['#ffb060', '#ffb060'],
-		signs: ['#f08c60', '#d078c0', '#ffa860', '#b07cf0'], trims: ['#ffe0b0', '#8ad0ff', '#ffb070', '#ffc0d8'],
+	{ // The final sprint: sunrise behind the last gate, cool road shadows so hazards and boxes pop
+		top: '#52264e', middle: '#d26e42', low: '#f5c468', haze: '#c47450', ambient: '#4e406a', key: '#ffe4b0', edges: ['#ffb060', '#ffb060'],
+		signs: ['#de8058', '#be6eb0', '#eb9a58', '#a070dc'], trims: ['#ebd0a4', '#7ec0eb', '#eba468', '#ebb0c8'],
 	},
 ];
 

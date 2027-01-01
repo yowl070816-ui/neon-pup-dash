@@ -71,8 +71,11 @@ export async function loadPicture(gl, url, { srgb = true, repeat = false, larges
 	const blob = await (await loadFile(url)).blob();
 	const options = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 	let image = await createImageBitmap(blob, options);
-	if (image.width > largest) {
-		const small = await createImageBitmap(blob, { ...options, resizeWidth: largest, resizeHeight: Math.round((image.height * largest) / image.width), resizeQuality: 'high' });
+	const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+	const cap = Math.min(largest, maxTex);
+	if (image.width > cap || image.height > cap) {
+		const ratio = Math.min(cap / image.width, cap / image.height);
+		const small = await createImageBitmap(blob, { ...options, resizeWidth: Math.max(1, Math.round(image.width * ratio)), resizeHeight: Math.max(1, Math.round(image.height * ratio)), resizeQuality: 'high' });
 		image.close();
 		image = small;
 	}
@@ -134,8 +137,13 @@ export function drawInstances(gl, mesh, list, count, first = 0, length = mesh.co
 }
 
 
-/** format: 'hdr' (half floats), 'screen' (as it will be shown) or 'depth'. `samples` above 1 draws into buffers that must be resolved. */
+/** format: 'hdr' (half floats), 'screen' (as it will be shown) or 'depth'. `samples` above 1 draws into buffers that must be resolved. depth: 'read' keeps it as a picture. */
 export function makeTarget(gl, width, height, { format = 'hdr', samples = 1, mips = false, depth = false } = {}) {
+	const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+	width = Math.max(1, Math.min(width, maxTex));
+	height = Math.max(1, Math.min(height, maxTex));
+	samples = Math.max(1, Math.min(samples, gl.getParameter(gl.MAX_SAMPLES) || 1));
+	const colorFormat = format === 'screen' ? gl.RGBA8 : gl.RGBA16F;
 	const target = { width, height, frame: gl.createFramebuffer(), owned: [] };
 	gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
 	if (format === 'depth') {
@@ -143,13 +151,17 @@ export function makeTarget(gl, width, height, { format = 'hdr', samples = 1, mip
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
 		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, target.texture, 0);
 	} else if (samples > 1) {
-		target.owned.push(renderbuffer(gl, width, height, gl.RGBA16F, samples, gl.COLOR_ATTACHMENT0));
+		target.owned.push(renderbuffer(gl, width, height, colorFormat, samples, gl.COLOR_ATTACHMENT0));
 	} else {
 		target.levels = mips ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1;
-		target.texture = blankTexture(gl, width, height, format === 'screen' ? gl.RGBA8 : gl.RGBA16F, target.levels);
+		target.texture = blankTexture(gl, width, height, colorFormat, target.levels);
 		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.texture, 0);
 	}
-	if (depth) target.owned.push(renderbuffer(gl, width, height, gl.DEPTH_COMPONENT24, samples, gl.DEPTH_ATTACHMENT));
+	if (depth === 'read') {
+		target.depth = blankTexture(gl, width, height, gl.DEPTH_COMPONENT24, 1);
+		for (const name of ['MIN_FILTER', 'MAG_FILTER']) gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + name], gl.NEAREST);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, target.depth, 0);
+	} else if (depth) target.owned.push(renderbuffer(gl, width, height, gl.DEPTH_COMPONENT24, samples, gl.DEPTH_ATTACHMENT));
 	return target;
 }
 
@@ -182,6 +194,7 @@ export function dropTarget(gl, target) {
 	if (!target) return;
 	gl.deleteFramebuffer(target.frame);
 	if (target.texture) gl.deleteTexture(target.texture);
+	if (target.depth) gl.deleteTexture(target.depth);
 	for (const buffer of target.owned) gl.deleteRenderbuffer(buffer);
 }
 

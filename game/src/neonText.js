@@ -158,23 +158,28 @@ const dash = [
 	'M-10 269V154L14 137H-24L-7 107H122L156 141V236L123 269ZM35 147V229H100L111 218V157L101 147Z',
 	'M163 269V148L204 107H310V269H264V221H209V253L193 269ZM209 164V185H264V146H227Z',
 	'M319 269L335 230H426V208H349L319 178V137L349 107H476L458 146H365V168H441L472 199V239L442 269Z',
-	'M481 269V107H527V168H590V107H636V253L620 269H590V208H527V269Z',
+	'M481 269V107H527V168H590V107H617Q598 118 616 130C591 136 592 155 615 156Q604 175 636 182V253L620 269H590V208H527V269Z',
 ].join('');
 
 function printLogo(density) {
 	const sheet = document.createElement('canvas');
-	sheet.width = Math.max(140, Math.round(700 * density));
-	sheet.height = Math.max(65, Math.round(325 * density));
+	sheet.width = Math.max(140, Math.round(730 * density));
+	sheet.height = Math.max(65, Math.round(430 * density));
 	const pen = sheet.getContext('2d');
-	pen.scale(sheet.width / 700, sheet.height / 325);
-	pen.transform(1, 0, -0.15, 1, 58, 15);
+	pen.scale(sheet.width / 730, sheet.height / 430);
+	pen.transform(1, 0, -0.15, 1, 84, 15);
 	pen.lineJoin = 'round';
 	const ink = (d, color) => {
 		pen.fillStyle = color;
 		pen.fill(new Path2D(d), 'evenodd');
 	};
-	const top = new Path2D(nameplate);
-	const base = new Path2D(dash);
+	const stretched = (d, tall, down) => {
+		const path = new Path2D();
+		path.addPath(new Path2D(d), new DOMMatrix([1, 0, 0, tall, 0, down]));
+		return path;
+	};
+	const top = stretched(nameplate, 1.26, 0);
+	const base = stretched(dash, 1.48, 136 - 107 * 1.48);
 	const rail = (path, y, h, tint, side) => {
 		const enamel = pen.createLinearGradient(0, y, 0, y + h);
 		for (const [at, color] of [[0, '#fff'], [0.39, '#fff'], [0.4, side], [1, tint]]) enamel.addColorStop(at, color);
@@ -189,14 +194,30 @@ function printLogo(density) {
 		pen.fillStyle = enamel;
 		pen.fill(path, 'evenodd');
 	};
-	rail(top, 0, 90, '#37e6ff', '#affbff');
-	rail(base, 107, 162, '#ff4fd8', '#ffb4ed');
-	ink('M338 21L369 45L338 69L348 45Z', '#ff4fd8');
-	ink('M-20 166H16L-21 173ZM-12 184H6L-14 189ZM435 216H464L430 222Z', '#170834');
-	ink('M-23 151H22L-20 158ZM17 296H432L390 307H-3ZM446 296H470L452 307H428Z', '#37e6ff');
-	ink('M480 296H634L612 307H459Z', '#ff4fd8');
-	ink('M35 147V229H100L111 218V157L101 147Z', '#190835');
-	drawMark(pen, 73, 188, 61, '#37e6ff');
+	rail(top, 0, 113, '#37e6ff', '#affbff');
+	rail(base, 136, 240, '#ff4fd8', '#ffb4ed');
+	ink('M338 30L369 57L338 84L348 57Z', '#ff4fd8');
+	pen.fillStyle = '#190835';
+	pen.fill(stretched('M35 147V229H100L111 218V157L101 147Z', 1.48, 136 - 107 * 1.48));
+	drawMark(pen, 73, 256, 62, '#53cee9');
+
+	// A bitten enamel edge exposes the violet core and three polished facets.
+	pen.save();
+	pen.transform(1, 0, 0, 1.48, 0, 136 - 107 * 1.48);
+	ink('M617 107Q598 118 616 130C591 136 592 155 615 156Q604 175 636 182V191Q598 186 604 162C582 156 584 136 605 128Q594 117 609 107Z', '#7b195a');
+	ink('M599 120L616 130L605 134Z M594 149Q600 156 615 156L607 163Z M610 169Q619 180 636 182V187Q618 184 610 169Z', '#68f5ff');
+	ink('M605 128Q586 141 596 153Q581 139 605 128Z M604 162Q602 182 636 191V195Q597 190 604 162Z', '#fff0fc');
+	pen.restore();
+	for (const [x, y, r, angle] of [[646, 161, 13, 0.5], [631, 194, 8, -0.2], [663, 214, 6, 0.6]]) {
+		pen.save();
+		pen.translate(x, y);
+		pen.rotate(angle);
+		pen.scale(r, r);
+		ink('M-1.4 -1.2L1.3 -0.9L1 1L-0.4 1.6L-1.5 0.5Z', '#190835');
+		ink('M-1 -0.8L1 -0.6L0.6 0.8L-0.3 1.2Z', '#ff4fd8');
+		ink('M-1 -0.8L1 -0.6L-0.1 0.5L-1 0Z', '#fff');
+		pen.restore();
+	}
 	return sheet;
 }
 
@@ -217,7 +238,7 @@ export function drawLogo(ctx, time = 0, align = 'left') {
 	const m = ctx.getTransform();
 	const density = Math.hypot(m.a, m.b) || 1;
 	const sheet = logoFor(density);
-	let x = align === 'center' ? -350 : 0;
+	let x = align === 'center' ? -365 : 0;
 	let y = 0;
 	if (Math.abs(m.b) < 1e-4 && Math.abs(m.c) < 1e-4 && m.a > 0 && m.d > 0) {
 		x = (Math.round(x * m.a + m.e) - m.e) / m.a;
@@ -226,11 +247,11 @@ export function drawLogo(ctx, time = 0, align = 'left') {
 	ctx.save();
 	ctx.imageSmoothingEnabled = true;
 	ctx.imageSmoothingQuality = 'high';
-	ctx.drawImage(sheet, x, y, 700, 325);
+	ctx.drawImage(sheet, x, y, 730, 430);
 	const phase = time % 4.6;
 	if (phase > 4.5) {
-		const sx = sheet.width / 700;
-		const sy = sheet.height / 325;
+		const sx = sheet.width / 730;
+		const sy = sheet.height / 430;
 		const slip = 6 * Math.sin((phase - 4.5) * Math.PI * 10);
 		ctx.drawImage(sheet, 10 * sx, 62 * sy, 680 * sx, 6 * sy, x + 10 + slip, y + 62, 680, 6);
 		ctx.drawImage(sheet, 10 * sx, 226 * sy, 680 * sx, 9 * sy, x + 10 - slip, y + 226, 680, 9);

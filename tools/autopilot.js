@@ -10,7 +10,7 @@ export function autopilot(run, steer, bold = false, nerve = 0) {
   if (run.aloft) {
     // Along the boxes in the sky, and down on whatever stands below when they are gone.
     const box = run.things.find((thing) => thing.sky && !thing.done && thing.at > run.distance);
-    if (box && box.lane !== run.lane) steer(run, box.lane < run.lane ? 'left' : 'right');
+    if (box && Math.abs(box.lane - run.lane) > 0.6) steer(run, box.lane < run.lane ? 'left' : 'right');
     const below = run.things.filter((thing) => thing.length !== undefined && !thing.done && thing.at > run.distance && thing.at < run.distance + run.speed * 0.6);
     if (!box && !run.diving && below.length > 1) steer(run, 'slide');
     return;
@@ -42,7 +42,7 @@ export function autopilot(run, steer, bold = false, nerve = 0) {
   }
 
   const rush = bold && ahead.find((thing) => thing.rush && seconds(thing) > -0.02 && seconds(thing) < 0.42 && Math.abs(thing.lane - run.lane) <= 1);
-  const next = rush || ahead.find((thing) => thing.kind === 'box' && !thing.rush && seconds(thing) > 0.02);
+  const next = rush || ahead.find((thing) => (thing.kind === 'box' || thing.kind === 'power') && !thing.rush && !thing.sky && seconds(thing) > 0.02);
   // An owl: to the edge of the road, and once more that way when the moment has come.
   const owl = run.boxes > 0 && ahead.find((thing) => thing.kind === 'window' && seconds(thing) > 0.06 && seconds(thing) < 0.95);
   const steps = owl ? Math.abs(owl.side - run.lane) : 9;

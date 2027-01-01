@@ -14,6 +14,9 @@ const fed = { careful: 0, bold: 0, perfect: 0, windows: 0 };
 let boldCrashes = 0;
 let lifts = 0;
 let dives = 0;
+let powers = 0;
+let stars = 0;
+let shielded = 0;
 let afterLanding = 0;
 let crashes = 0;
 let wrongLength = 0;
@@ -42,6 +45,8 @@ for (let seed = 1; seed <= runs; seed++) {
     stepRun(bold, step);
     for (const event of bold.events) {
       if (event.type === 'throw' || event.type === 'missed') fed.windows++;
+      if (event.type === 'catch' && event.sky) stars++;
+      if (event.type === 'shielded') shielded++;
       if (event.type === 'crash' && bold.time - landed < 0.7) afterLanding++;
     }
     bold.events.length = 0;
@@ -51,6 +56,7 @@ for (let seed = 1; seed <= runs; seed++) {
   boldCrashes += bold.crashes;
   lifts += bold.lifts;
   dives += bold.dives;
+  powers += bold.powers;
   fed.bold += bold.fed;
   fed.perfect += bold.perfects;
 }
@@ -67,6 +73,7 @@ console.log(`daring runs: median ${dared}, rush orders per run ${(rushes / runs)
 console.log(`owls fed per run: careful ${(fed.careful / runs).toFixed(1)}, daring ${(fed.bold / runs).toFixed(1)} of ${(fed.windows / runs).toFixed(1)}, perfect throws ${(fed.perfect / runs).toFixed(1)}`);
 
 console.log(`owl lifts per run ${(lifts / runs).toFixed(1)}, dives ${(dives / runs).toFixed(1)}, crashes on landing ${afterLanding}`);
+console.log(`powers per run ${(powers / runs).toFixed(1)}, hits a shield took ${(shielded / runs).toFixed(2)}, stars per flight ${(stars / lifts).toFixed(1)}`);
 
 // And a run nobody steers: it must still end on time, and win nothing.
 const idle = startRun(7);

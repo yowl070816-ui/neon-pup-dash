@@ -41,7 +41,10 @@ export function listenForMoves(target, { onMove, onStart, onMute }) {
 	target.addEventListener('pointerup', (event) => {
 		const finger = fingers.get(event.pointerId);
 		fingers.delete(event.pointerId);
-		if (finger && !finger.used && !onStart()) onMove(event.clientX < window.innerWidth / 2 ? 'left' : 'right');
+		if (!finger) return;
+		// On Title / Game Over screens, even a slightly drifted thumb tap starts cleanly.
+		if (onStart()) return;
+		if (!finger.used) onMove(event.clientX < window.innerWidth / 2 ? 'left' : 'right');
 	});
 	target.addEventListener('pointercancel', (event) => fingers.delete(event.pointerId));
 	target.addEventListener('contextmenu', (event) => event.preventDefault());

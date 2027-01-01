@@ -1,7 +1,7 @@
 // The three screens: title, HUD and game over, styled as a late-night snack courier terminal.
-import { AIM, CREW, LIFT_SECONDS, canLift, LANE_WIDTH, MAX_BOXES, MAX_COMBO, TURBO_CHARGE, TURBO_SECONDS, bars, dangerAhead, movesAhead, multiplier, nearestLane, nextOwl, nextToSmash, scoreOf } from './dodgeThrowSmash.js';
+import { AIM, CREW, LIFT_SECONDS, canLift, LANE_WIDTH, MAX_BOXES, MAX_COMBO, POWER_SECONDS, TURBO_CHARGE, TURBO_SECONDS, bars, dangerAhead, movesAhead, multiplier, nearestLane, nextOwl, nextToSmash, scoreOf } from './dodgeThrowSmash.js';
 import { DISTRICTS, DISTRICT_SECONDS, RUN_SECONDS, SPRINT_SECONDS } from './risingDifficulty.js';
-import { drawDigits, drawLogo, drawMark, drawSign, drawText, textWidth } from './neonText.js';
+import { drawDigits, drawLogo, drawSign, drawText, textWidth } from './neonText.js';
 
 const TAU = Math.PI * 2;
 const PINK = '#ff4fd8';
@@ -13,7 +13,6 @@ const RED = '#ff5a6e';
 const INK = '#0a0420';
 const PLATE = 'rgba(11,5,34,0.88)';
 const QUIET = '#b9c0f0';
-const MUTED = 'rgba(185,192,240,0.42)';
 /** Seconds until the last score has been counted out. Only then can he ride again. */
 export const SCORE_SETTLED = 0.7;
 
@@ -22,7 +21,7 @@ export function drawLoadingScreen(ctx, view, share, time) {
 	ctx.fillStyle = '#0a0326';
 	ctx.fillRect(0, 0, w, h);
 	const size = Math.min(wide ? 0.72 : 0.48, w / 760);
-	within(ctx, w / 2, h * 0.62 - 325 * size, size, () => drawLogo(ctx, time, 'center'));
+	within(ctx, w / 2, h * 0.62 - 430 * size, size, () => drawLogo(ctx, time, 'center'));
 	const bar = Math.min(420, w * 0.7) / 24;
 	for (let i = 0; i < 24; i++) slant(ctx, w / 2 + (i - 12) * bar, h * 0.72, bar * 0.72, 14, i < share * 24 ? SNACK : 'rgba(255,255,255,0.14)');
 	drawText(ctx, 'HEATING THE NOODLES', w / 2, h * 0.72 + 30, wide ? 17 : 14, { align: 'center', glow: 0.1 + 0.1 * Math.sin(time * 5) });
@@ -32,28 +31,22 @@ export function drawTitleScreen(ctx, view, time, best) {
 	const { w, h, wide } = view;
 	if (wide) {
 		const u = Math.min(1, w / 1280);
-		ctx.fillStyle = blend(ctx, 0, w * 0.66, 0, [[0, 'rgba(8,3,28,0.88)'], [0.64, 'rgba(8,3,28,0.58)'], [1, 'rgba(8,3,28,0)']]);
-		ctx.fillRect(0, 0, w * 0.66, h);
-		// Subtle corporate terminal corner registration ticks framing the standby screen.
-		terminalCorner(ctx, 18, 18, 22, 1, 1, CYAN);
-		terminalCorner(ctx, w - 18, 18, 22, -1, 1, PINK);
-		terminalCorner(ctx, 18, h - 18, 22, 1, -1, PINK);
-		within(ctx, w * 0.045, h * 0.050, u * 0.92, () => titleLogo(ctx, time, 'left'));
-		within(ctx, w * 0.048, h * 0.532, u, () => rules(ctx, 4, 38, 0, 'left'));
-		within(ctx, w * 0.048, h * 0.738, u, () => {
-			startButton(ctx, 0, 0, 560, 'PRESS ↑ TO START', time);
-			keyLegend(ctx, 0, 94);
+		ctx.fillStyle = blend(ctx, 0, w * 0.60, 0, [[0, 'rgba(24,8,84,0.62)'], [0.66, 'rgba(24,8,84,0.45)'], [1, 'rgba(24,8,84,0)']]);
+		ctx.fillRect(0, 0, w * 0.60, h);
+		within(ctx, w * 0.022, h * 0.05, u * 0.7, () => drawLogo(ctx, time, 'left'));
+		within(ctx, w * 0.048, h * 0.545, u, () => rules(ctx, 4, 38, 0, 'left'));
+		within(ctx, w * 0.048, h * 0.785, u, () => {
+			startButton(ctx, 0, 0, 480, 'PRESS ↑ TO START', time);
+			keyLegend(ctx, 0, 100, '←→ MOVE, THROW  ↑ JUMP  ↓ SLIDE  M SOUND', 18);
 		});
-		if (best > 0) bestBadge(ctx, w - 26, h - 98, `BEST ${grouped(best)}`, 19, 'right');
+		if (best > 0) bestBadge(ctx, w - 46, h - 62, `BEST ${grouped(best)}`, 22, 'right');
 	} else upright(ctx, view, (w, h, small) => {
-		within(ctx, w / 2, h * 0.032, 0.60 * Math.min(1, h / 1125), () => titleLogo(ctx, time, 'center'));
+		within(ctx, w / 2, h * 0.030, 0.60 * Math.min(1, h / 1125), () => drawLogo(ctx, time, 'center'));
 		ctx.fillStyle = blend(ctx, 0, 0, h, [[0.66, 'rgba(8,3,28,0)'], [0.74, 'rgba(8,3,28,0.80)'], [1, 'rgba(8,3,28,0.94)']]);
 		ctx.fillRect(0, h * 0.66, w, h * 0.34);
-		rules(ctx, w / 2, 27, h * 0.710, 'center');
+		rules(ctx, w / 2, 34, h * 0.708, 'center');
 		startButton(ctx, w / 2 - 210, h * 0.820, 420, 'TAP TO START', time);
-		const tapHelp = 'AT EDGE: TAP AGAIN TO FEED';
-		drawText(ctx, tapHelp, w / 2, h * 0.908, fitSize(tapHelp, 23, w - 34), { align: 'center', color: OWL, edge: INK });
-		drawText(ctx, 'TAP SIDES   ↑↑ FLY   ↓ SLIDE', w / 2, h * 0.938, small, { align: 'center', color: QUIET, edge: INK });
+		keyLegend(ctx, 0, h * 0.912, 'TAP SIDES  SWIPE ↑↓', Math.max(small, 19), w);
 		if (best > 0) bestBadge(ctx, w / 2, h * 0.965, `BEST ${grouped(best)}`, 16, 'center');
 	});
 }
@@ -64,9 +57,9 @@ function upright(ctx, { w, h }, paint) {
 	within(ctx, 0, 0, k, () => paint(w / k, h / k, Math.min(17, 13 / k)));
 }
 
-/** The whole game in three short shouts, each in the colour it has on the street: owls mint, blue boxes blue. */
+/** The whole game in two short shouts. */
 function rules(ctx, x, size, y, align) {
-	[['FEED 4 OWLS.', OWL], ['FLY WITH THEM!', '#ffffff'], ['DIVE: SMASH!', RUSH]].forEach(([text, color], i) => {
+	[['DELIVER SNACKS.', '#ffffff'], ["DON'T BE ONE!", SNACK]].forEach(([text, color], i) => {
 		const top = y + i * size * 1.3;
 		drawText(ctx, text, x, top, size, { face: 'blade', lean: 0.12, color, align, edge: INK });
 	});
@@ -105,41 +98,86 @@ function within(ctx, x, y, size, paint) {
 	ctx.restore();
 }
 
-function titleLogo(ctx, time, align) {
-	drawLogo(ctx, time, align);
-	const wide = textWidth('60-SECOND SNACK DELIVERY', 25, { gap: 2.4 });
-	const from = align === 'center' ? -wide / 2 : 22;
-	slant(ctx, from - 22, 346, wide + 44, 46, SNACK);
-	for (let i = 0; i < 3; i++) slant(ctx, from + wide + 34 + i * 20, 346, 11, 46, SNACK);
-	drawText(ctx, '60-SECOND SNACK DELIVERY', from, 357, 25, { color: '#2a0a3c', gap: 2.4 });
-}
-
 /** busy: big words are up under the clock. */
 export function drawGameplayHud(ctx, view, run, feel, busy) {
 	const { w, h, wide } = view;
+	const safe = view.safe ?? { top: 0, bottom: 0, left: 0, right: 0 };
 	const left = RUN_SECONDS - run.time;
 	const k = wide ? Math.min(1, w / 1180) : 0.56;
-	const m = wide ? 26 : 14;
-	const top = wide ? 22 : 16;
+	const ml = (wide ? 26 : 14) + safe.left;
+	const mr = (wide ? 26 : 14) + safe.right;
+	const top = (wide ? 22 : 18) + safe.top;
+	const bot = safe.bottom;
 
 	// The top panels are a little smaller: the street begins right under them.
 	const t = wide ? k * 0.86 : k;
 	const sideW = (wide ? 330 : 300) * t;
-	scoreModule(ctx, m, top, sideW, 112 * t, t, wide, run, feel);
+	if (wide) bareScore(ctx, ml, top, k, run, feel);
+	else scoreModule(ctx, ml, top, sideW, 112 * t, t, run, feel);
 
 	const clockW = (wide ? 304 : 246) * t;
-	clockCore(ctx, w / 2 - clockW / 2, top, clockW, 150 * t, t, left, run);
+	if (wide) bareClock(ctx, w - mr, top, k, left, run);
+	else clockCore(ctx, w / 2 - clockW / 2, top, clockW, 150 * t, t, left, run);
 
-	const cx = w - m - sideW;
-	comboModule(ctx, cx, top, sideW, 112 * t, t, wide, run, feel);
+	const cx = w - mr - sideW;
+	if (!wide) comboModule(ctx, cx, top, sideW, 112 * t, t, run);
 
-	const turboW = wide ? 256 * k : 204;
-	const turboH = wide ? 56 * k : 34;
-	const turboX = wide ? w - m - turboW : w / 2 + 6;
-	const turboY = h - (wide ? 82 * k : 96);
-	carriedBoxes(ctx, w, h, wide, k, m, run, busy);
-	turboMeter(ctx, turboX, turboY, turboW, turboH, run);
-	crewMeter(ctx, wide ? m + 306 * k : w / 2 - 210, turboY, wide ? 232 * k : 204, turboH, run);
+	// The panels at the bottom are read at a glance, from the corner of the eye.
+	const b = k * 1.2;
+	// Only what he can use or is close to: an empty gauge is one thing more to read. They stand in the lower right corner of a wide page.
+	const [gaugeW, gaugeH] = wide ? [240 * k, 46 * k] : [204, 34];
+	const gaugeX = wide ? w - mr - gaugeW : w / 2 + 6;
+	const gaugeY = wide ? h - bot - 26 - gaugeH : h - bot - 96;
+	carriedBoxes(ctx, w, h - bot, wide, b, ml, run, busy);
+	const fuel = run.charge || run.turbo > 0;
+	if (fuel) turboMeter(ctx, gaugeX, gaugeY, gaugeW, gaugeH, run);
+	// The owls that fly with him count themselves, once he knows what they are for.
+	const escort = run.aloft || canLift(run) || (run.crew && !run.lifts);
+	if (escort) crewMeter(ctx, wide ? gaugeX : w / 2 - 210, wide && fuel ? gaugeY - gaugeH - 10 * k : gaugeY, gaugeW, gaugeH, run);
+	// Under the numbers they change on a phone, over the gauges on a wide page.
+	const shelf = h - bot - 26 - ((fuel ? 1 : 0) + (escort ? 1 : 0)) * (gaugeH + 10 * k);
+	const powers = [['double', run.double / POWER_SECONDS], ['magnet', run.magnet / POWER_SECONDS], ['shield', run.shield ? 1 : 0]].filter(([, share]) => share > 0);
+	powers.forEach(([power, share], i) => {
+		if (wide) powerChip(ctx, w - mr - 168 * k, shelf - 44 * k - i * 52 * k, 168 * k, 44 * k, power, share);
+		else powerChip(ctx, power === 'double' ? cx : ml + (power === 'shield' ? 86 : 0), top + 112 * t + 6, 80, 24, power, share);
+	});
+}
+
+const POWER_INK = { magnet: '#ff7be2', shield: '#a5f1ff', double: SNACK };
+/** What he has just now, and for how long. A shield has no clock: it stays until something hits it. */
+function powerChip(ctx, x, y, width, h, power, share) {
+	const color = POWER_INK[power];
+	const [cx, cy, r] = [x + h * 0.62, y + h / 2, h * 0.3];
+	ctx.save();
+	ctx.lineWidth = snapWidth(ctx, 2);
+	ctx.strokeStyle = color;
+	ctx.fillStyle = PLATE;
+	cutPath(ctx, x, y, power === 'shield' ? h * 1.24 : width, h, h * 0.24, ctx.lineWidth);
+	ctx.fill();
+	ctx.stroke();
+	ctx.fillStyle = color;
+	if (power === 'double') drawText(ctx, 'x2', cx, cy - h * 0.29, h * 0.58, { face: 'blade', color, align: 'center' });
+	else if (power === 'magnet') {
+		ctx.lineWidth = r * 0.72;
+		ctx.beginPath();
+		ctx.moveTo(cx - r * 0.72, cy - r * 0.35);
+		ctx.lineTo(cx - r * 0.72, cy + r * 0.1);
+		ctx.arc(cx, cy + r * 0.1, r * 0.72, Math.PI, 0, true);
+		ctx.lineTo(cx + r * 0.72, cy - r * 0.35);
+		ctx.stroke();
+		ctx.fillStyle = '#ffffff';
+		for (const side of [-1, 1]) ctx.fillRect(cx + side * r * 0.72 - r * 0.36, cy - r, r * 0.72, r * 0.6);
+	} else {
+		poly(ctx, [[cx - r, cy - r * 0.8], [cx, cy - r * 1.1], [cx + r, cy - r * 0.8], [cx + r * 0.86, cy + r * 0.3], [cx, cy + r * 1.15], [cx - r * 0.86, cy + r * 0.3]]);
+		ctx.fill();
+		ctx.restore();
+		return;
+	}
+	const [from, tall] = [x + h * 1.22, h * 0.34];
+	const span = x + width - h * 0.34 - from;
+	slant(ctx, from, cy - tall / 2, span, tall, 'rgba(255,255,255,0.16)');
+	slant(ctx, from, cy - tall / 2, Math.max(tall * 0.5, span * share), tall, share < 0.25 ? '#ffffff' : color);
+	ctx.restore();
 }
 
 /** The plate a lesson has under the clock of a wide page. */
@@ -147,16 +185,16 @@ function plateUnderClock(ctx, text, w) {
 	const k = Math.min(1, w / 1180);
 	const around = 44 * k + 12;
 	const size = fitSize(text, 27 * k, w * 0.5 - around);
-	return { size, width: textWidth(text, size) + around, height: size + 18 * k, y: 22 + 141 * k };
+	return { size, width: textWidth(text, size) + around, height: size + 18 * k, y: 24 };
 }
 
 /**
  * The hazard in his lane is counted down over its head, with what the last moment pays. When that moment comes,
- * a big word beside it says where to go. onPage: where a point of the street is. busy: other big words are up, and only
+ * a big word on the side to go to says so, and stays until he is clear. onPage: where a point of the street is. busy: other big words are up, and only
  * that last word may take their place.
  */
 export function drawDanger(ctx, view, run, onPage, busy) {
-	const danger = dangerAhead(run);
+	const danger = leaving(run) ?? dangerAhead(run);
 	if (!danger || (busy && !danger.now)) return false;
 	const { w, h, wide } = view;
 	const { thing, left, now, lanes, then, points } = danger;
@@ -196,28 +234,64 @@ export function drawDanger(ctx, view, run, onPage, busy) {
 		const size = 64 * k;
 		const arrows = (way < 0 ? '←' : '→').repeat(Math.abs(lanes));
 		const text = way < 0 ? `${arrows} DODGE!` : `DODGE! ${arrows}`;
-		const stake = points ? `+${grouped(points)}` : then ? `THEN ${MOVES[then].split(' ')[0]}!` : 'GO NOW!';
-		const clock = left.toFixed(1);
-		const chip = textWidth(clock, 36 * k, { face: 'blade' }) + 26 * k;
-		const row = (chip + 16 * k + textWidth(stake, 36 * k, { face: 'blade' })) / 2;
-		const half = Math.max(textWidth(text, size, { face: 'blade' }) / 2, row) + 24 * k;
-		// Beside the hazard, over the road he should take: that road is empty. An upright page has its room above.
-		const [px, py] = onPage([(lane + way * 0.55) * LANE_WIDTH, ahead, wide ? high * 0.62 : high]);
-		const x = Math.max(half + 12, Math.min(w - half - 12, px + way * half));
-		const y = Math.max(wide ? 170 : 122, Math.min(h * 0.5, wide ? py - 60 : py - size - 78 * k));
-		slant(ctx, x - half, y - 12 * k, half * 2, size + 70 * k, 'rgba(30,2,20,0.80)');
-		slant(ctx, x - half, y - 12 * k, 8 * k, size + 70 * k, RED);
+		const stake = then ? `THEN ${MOVES[then].split(' ')[0]}!` : '';
+		const half = Math.max(textWidth(text, size, { face: 'blade' }), stake ? textWidth(stake, 36 * k, { face: 'blade' }) : 0) / 2 + 24 * k;
+		const tall = size + (stake ? 66 : 24) * k;
+		// At the edge he should make for, a little above his head: clear of the hazard and of the clock. An upright page has its room above.
+		const [px, py] = onPage([(lane + way * 0.55) * LANE_WIDTH, ahead, high]);
+		const x = wide ? (way < 0 ? half + 14 : w - half - 14) : Math.max(half + 12, Math.min(w - half - 12, px + way * half));
+		const y = wide ? Math.max(184, h * 0.33) : Math.max(122, Math.min(h * 0.5, py - size - 78 * k));
+		slant(ctx, x - half, y - 12 * k, half * 2, tall, 'rgba(30,2,20,0.80)');
+		slant(ctx, x - half, y - 12 * k, 8 * k, tall, RED);
 		drawText(ctx, text, x, y, size, { face: 'blade', align: 'center', lean: 0.12, edge: INK });
-		slant(ctx, x - row, y + size + 9 * k, chip, 44 * k, RED);
-		drawText(ctx, clock, x - row + chip / 2, y + size + 13 * k, 36 * k, { face: 'blade', align: 'center', lean: 0.12 });
-		drawText(ctx, stake, x + row, y + size + 13 * k, 36 * k, { face: 'blade', align: 'right', lean: 0.12, color: SNACK, edge: INK });
+		if (stake) drawText(ctx, stake, x, y + size + 11 * k, 36 * k, { face: 'blade', align: 'center', lean: 0.12, color: SNACK, edge: INK });
 	}
 	ctx.restore();
 	return now;
 }
 
+/** He has just left its lane in the last moment, but is not past its side yet: the word stays for him to follow. */
+function leaving(run) {
+	const thing = run.things.find((one) => one.dared && !one.done && one.at > run.distance && !bars(one, run.lane) && Math.abs(run.x - nearestLane(one, run.lane) * LANE_WIDTH) < 1.5);
+	return thing && { thing, left: (thing.at - run.distance) / run.speed, now: true, lanes: Math.sign(run.lane - nearestLane(thing, run.lane)) };
+}
+
+/** FEED!: a snack is on its way, over the free pavement across from the owl, and the arrow points at her. */
+export function drawFeed(ctx, view, run) {
+	const flight = run.flights.find(({ short }) => !short);
+	if (!flight || !view.wide || run.turbo > 0) return false;
+	const { w } = view, k = Math.min(1, w / 1280), size = 64 * k, left = flight.side < 0;
+	const text = left ? '← FEED!' : 'FEED! →', half = textWidth(text, size, { face: 'blade' }) / 2 + 24 * k;
+	const x = left ? w - half - 14 * k : half + 14 * k, y = 226 * k;
+	ctx.save();
+	slant(ctx, x - half, y - 12 * k, half * 2, size + 66 * k, 'rgba(2,34,26,0.82)');
+	slant(ctx, x - half, y - 12 * k, 8 * k, size + 66 * k, OWL);
+	drawText(ctx, text, x, y, size, { face: 'blade', align: 'center', lean: 0.12, edge: INK });
+	drawText(ctx, 'HUNGRY OWL', x, y + size + 10 * k, 36 * k, { align: 'center', color: OWL, edge: INK });
+	ctx.restore();
+	return true;
+}
+
+/** A wide page needs no plate for the score, only the number, and under it what every snack counts for. */
+function bareScore(ctx, x, y, k, run, feel) {
+	const size = 64 * k, pop = 1 + 0.12 * feel.comboPop;
+	drawText(ctx, grouped(scoreOf(run)), x, y, size, { face: 'blade', color: feel.scorePop > 0.2 ? '#fff3c0' : '#ffffff', edge: INK });
+	if (!run.combo) return;
+	const color = run.combo >= MAX_COMBO ? SNACK : OWL;
+	const wide = drawText(ctx, 'x' + multiplier(run), x, y + size + 12 * k, 50 * k * pop, { face: 'blade', lean: 0.1, color, edge: INK });
+	drawText(ctx, 'COMBO', x + wide + 24 * k, y + size + 22 * k, 33 * k, { color, edge: INK });
+}
+
+/** The seconds left and the level, in the other upper corner: the far end of the road stays free. */
+function bareClock(ctx, x, y, k, left, run) {
+	const last = run.level.sprint, color = last ? SNACK : '#ffffff';
+	const unit = drawText(ctx, 'SEC', x, y + 40 * k, 36 * k, { color: last ? SNACK : CYAN, align: 'right', edge: INK });
+	drawText(ctx, String(Math.max(0, Math.ceil(left))), x - (unit || textWidth('SEC', 36 * k)) - 22 * k, y, 78 * k, { face: 'blade', color, align: 'right', edge: INK });
+	drawText(ctx, last ? 'LAST SPRINT x2' : `LEVEL ${run.level.index + 1}/${DISTRICTS.length}`, x, y + 90 * k, 42 * k, { color: last ? SNACK : CYAN, align: 'right', edge: INK });
+}
+
 /** Top-left manifest ledger: notched top step, vertical spine bar, dual-tone border and micro-barcode. */
-function scoreModule(ctx, x, y, w, h, k, wide, run, feel) {
+function scoreModule(ctx, x, y, w, h, k, run, feel) {
 	const hot = feel.scorePop > 0.2;
 	const edge = hot ? CYAN : '#757dd0';
 	const c = 16 * k;
@@ -228,38 +302,24 @@ function scoreModule(ctx, x, y, w, h, k, wide, run, feel) {
 		[x + w, y + h - c], [x + w - c, y + h], [x, y + h],
 	];
 	ctx.save();
-	// Offset dual-tone magenta hairline behind the dark terminal backing.
-	ctx.strokeStyle = hot ? 'rgba(255,79,216,0.58)' : 'rgba(255,79,216,0.28)';
-	ctx.lineWidth = snapWidth(ctx, 1.6);
-	poly(ctx, pts.map(([px, py]) => [px + 3 * k, py + 3 * k]), ctx.lineWidth);
-	ctx.stroke();
-
-	ctx.fillStyle = PLATE;
+	ctx.fillStyle = '#0d0929';
 	ctx.strokeStyle = edge;
 	ctx.lineWidth = snapWidth(ctx, 2.2);
 	poly(ctx, pts, ctx.lineWidth);
 	ctx.fill();
 	ctx.stroke();
 
-	// Left docking spine and subtle top-right micro-barcode.
+	// The spine pulses on a catch without shifting the digits.
 	ctx.fillStyle = hot ? CYAN : PINK;
 	fillSnapRect(ctx, x, y + 6 * k, 5 * k, h - 12 * k);
-	barcode(ctx, x + w - 42 * k, y + 14 * k, 28 * k, 12 * k, MUTED);
 
-	drawText(ctx, 'SCORE', x + 18 * k, y + 14 * k, 18 * k, { color: hot ? CYAN : QUIET });
-	// Faint ledger rule under the header.
-	ctx.fillStyle = 'rgba(55,230,255,0.24)';
-	fillSnapRect(ctx, x + 18 * k, y + 38 * k, w - 34 * k, Math.max(1, 1.5 * k));
-
+	drawText(ctx, 'SCORE', x + 18 * k, y + 8 * k, 21 * k, { color: hot ? CYAN : QUIET });
 	const scoreText = grouped(scoreOf(run));
-	const pop = 1 + feel.scorePop * 0.1;
-	const maxSize = (wide ? 44 : 38) * k * pop;
-	const size = fitSize(scoreText, maxSize, w - 36 * k, { face: 'blade' });
-	drawText(ctx, scoreText, x + 20 * k, y + 48 * k + (maxSize - size) * 0.4, size, { face: 'blade' });
+	const size = fitSize(scoreText, 52 * k, w - 44 * k, { face: 'blade' });
+	drawText(ctx, scoreText, x + 18 * k, y + 43 * k + (55 * k - size) / 2, size, { face: 'blade' });
 	ctx.restore();
 }
 
-/** Top-center terminal core: symmetrical cockpit chamfer, calibration ticks and wing brackets. */
 function clockCore(ctx, x, y, w, h, k, left, run) {
 	const urgent = run.level.sprint;
 	const accent = urgent ? SNACK : CYAN;
@@ -272,13 +332,8 @@ function clockCore(ctx, x, y, w, h, k, left, run) {
 		[x + w, y + h - cBot], [x + w - cBot, y + h], [x + cBot, y + h], [x, y + h - cBot], [x, y + cTop],
 	];
 	ctx.save();
-	// Offset dual-tone bottom rim accentuates the central chronometer silhouette.
-	ctx.strokeStyle = urgent ? 'rgba(255,79,216,0.55)' : 'rgba(255,79,216,0.34)';
-	ctx.lineWidth = snapWidth(ctx, 1.8);
-	strokePolyline(ctx, [[x + cBot + 4 * k, y + h + 4 * k], [x + w - cBot - 4 * k, y + h + 4 * k]], ctx.lineWidth);
-
-	const mainW = snapWidth(ctx, 2.4);
-	ctx.fillStyle = PLATE;
+	const mainW = snapWidth(ctx, 3);
+	ctx.fillStyle = '#0d0929';
 	poly(ctx, pts, mainW);
 	ctx.fill();
 
@@ -291,40 +346,22 @@ function clockCore(ctx, x, y, w, h, k, left, run) {
 		[x + w - cBot, y + h], [x + w, y + h - cBot], [x + w, y + h - cBot - 18 * k],
 	], mainW);
 
-	// Subtle side wing brackets outside the core that pulse slowly during the final sprint (< 1.5 Hz).
-	const pulse = urgent ? 0.55 + 0.45 * Math.sin(run.time * 6.2) : 0.7;
-	ctx.strokeStyle = accent;
-	ctx.globalAlpha = pulse;
-	ctx.lineWidth = snapWidth(ctx, 2.5);
-	for (const s of [-1, 1]) {
-		const bx = mid + s * (w / 2 + 5 * k);
-		strokePolyline(ctx, [
-			[bx - s * 4 * k, y + 24 * k], [bx, y + 28 * k], [bx, y + h - 38 * k], [bx - s * 4 * k, y + h - 34 * k],
-		], ctx.lineWidth);
-	}
-	ctx.globalAlpha = 1;
-
-	// Fine top-edge calibration ruler ticks.
-	ctx.fillStyle = 'rgba(55,230,255,0.34)';
-	const ticks = 11;
-	for (let i = 0; i < ticks; i++) {
-		const tx = x + 28 * k + ((w - 56 * k) * i) / (ticks - 1);
-		const tall = i % 5 === 0 ? 7 * k : 4 * k;
-		fillSnapRect(ctx, tx - 1, y + 3 * k, 2, tall);
-	}
-
-	const beat = urgent ? 1 + 0.09 * (1 - (run.time % 1)) : 1;
-	drawDigits(ctx, String(Math.ceil(left)).padStart(2, '0'), mid, y + 18 * k - 36 * k * (beat - 1), 68 * k * beat, { color, align: 'center', glow: urgent ? 0.3 : 0.22 });
-	districtBar(ctx, x + 22 * k, y + 102 * k, w - 44 * k, 11 * k, run.time);
-
-	const label = urgent ? 'FINAL SPRINT x2' : `LEVEL ${run.level.index + 1}`;
-	const labelSize = fitSize(label, 17 * k, w - 62 * k);
-	drawText(ctx, label, mid, y + 122 * k + (17 * k - labelSize) * 0.4, labelSize, { color: urgent ? SNACK : QUIET, align: 'center' });
+	const digits = String(Math.max(0, Math.ceil(left))).padStart(2, '0');
+	const size = fitSize('88', 72 * k, w - 119 * k, { face: 'digital' });
+	const start = mid - (textWidth('88', size, { face: 'digital' }) + 98 * k) / 2;
+	drawDigits(ctx, digits, start, y + (48 * k - size / 2), size, { color, glow: 0.1 });
+	const tag = x + w - (start - x) - 37 * k;
+	drawText(ctx, 'SEC', tag, y + 21 * k, 24 * k, { color: accent, align: 'center' });
+	drawText(ctx, 'LEFT', tag, y + 54 * k, 21 * k, { color: accent, align: 'center' });
+	districtBar(ctx, x + 22 * k, y + 99 * k, w - 44 * k, 8 * k, run.time);
+	const label = urgent ? 'SPRINT x2' : 'LEVEL ' + (run.level.index + 1) + '/' + DISTRICTS.length;
+	const labelSize = fitSize(label, 28 * k, w - 48 * k);
+	drawText(ctx, label, mid, y + 126 * k - labelSize / 2, labelSize, { color: urgent ? SNACK : '#ffffff', align: 'center' });
 	ctx.restore();
 }
 
-/** Top-right stepped gear gauge: ascending charge pips, slanted right dock and popped multiplier. */
-function comboModule(ctx, x, y, w, h, k, wide, run, feel) {
+// Keep the multiplier fixed while the charge bars climb.
+function comboModule(ctx, x, y, w, h, k, run) {
 	const maxed = run.combo >= MAX_COMBO;
 	const active = run.combo > 0;
 	const hot = maxed ? SNACK : OWL;
@@ -334,13 +371,7 @@ function comboModule(ctx, x, y, w, h, k, wide, run, feel) {
 		[x + c, y], [x + w, y], [x + w - lean, y + h], [x, y + h], [x, y + c],
 	];
 	ctx.save();
-	// Offset cyan hairline behind the stepped gauge.
-	ctx.strokeStyle = active ? 'rgba(55,230,255,0.48)' : 'rgba(55,230,255,0.22)';
-	ctx.lineWidth = snapWidth(ctx, 1.6);
-	poly(ctx, pts.map(([px, py]) => [px - 3 * k, py + 3 * k]), ctx.lineWidth);
-	ctx.stroke();
-
-	ctx.fillStyle = PLATE;
+	ctx.fillStyle = '#0d0929';
 	ctx.strokeStyle = active ? hot : '#757dd0';
 	ctx.lineWidth = snapWidth(ctx, 2.2);
 	poly(ctx, pts, ctx.lineWidth);
@@ -350,16 +381,9 @@ function comboModule(ctx, x, y, w, h, k, wide, run, feel) {
 	// Heavy slanted stripe on the right rim.
 	slant(ctx, x + w - 9 * k, y + 6 * k, 5 * k, h - 12 * k, active ? hot : PINK);
 
-	const comboLabelW = drawText(ctx, 'COMBO', x + 20 * k, y + 14 * k, 18 * k, { color: maxed ? SNACK : QUIET });
-	if (maxed) {
-		const bx = x + 28 * k + comboLabelW;
-		const bw = textWidth('MAX', 13 * k) + 18 * k;
-		slant(ctx, bx, y + 12 * k, bw, 22 * k, SNACK);
-		drawText(ctx, 'MAX', bx + bw / 2, y + 17 * k, 13 * k, { color: '#2a0a3c', align: 'center' });
-	}
-
+	drawText(ctx, 'COMBO', x + 18 * k, y + 13 * k, 22 * k, { color: maxed ? SNACK : QUIET });
 	// Ascending tachometer charge pips: each tier steps taller from left to right.
-	const pipGap = 14 * k;
+	const pipGap = 12 * k;
 	const pipBaseY = y + h - 16 * k;
 	for (let i = 0; i < MAX_COMBO; i++) {
 		const pipH = (16 + i * 2.6) * k;
@@ -367,20 +391,9 @@ function comboModule(ctx, x, y, w, h, k, wide, run, feel) {
 		slant(ctx, x + 20 * k + i * pipGap, pipBaseY - pipH, 9.5 * k, pipH, lit ? hot : 'rgba(255,255,255,0.16)');
 	}
 
-	const swell = 1 + feel.comboPop * 0.26;
-	const times = multiplier(run);
-	const multText = `x${times}`;
-	const maxMultW = Math.max(76 * k, w - (26 + MAX_COMBO * 14 + 28) * k);
-	const baseTall = times > 9 ? (wide ? 48 : 42) : 60;
-	const size = fitSize(multText, baseTall * k * swell, maxMultW, { face: 'blade' });
-	const mx = x + w - 24 * k;
-	const my = y + (56 * k) - size * 0.46;
-	if (feel.comboPop > 0.15) {
-		ctx.globalAlpha = feel.comboPop * 0.55;
-		drawText(ctx, multText, mx + 4 * k, my + 2 * k, size, { face: 'blade', color: PINK, align: 'right', lean: 0.16 });
-		ctx.globalAlpha = 1;
-	}
-	drawText(ctx, multText, mx, my, size, { face: 'blade', color: active ? hot : '#d8d0f5', align: 'right', lean: 0.16 });
+	const multText = 'x' + multiplier(run);
+	const size = fitSize(multText, 73 * k, w - 176 * k, { face: 'blade' });
+	drawText(ctx, multText, x + w - 30 * k, y + (h - size) / 2, size, { face: 'blade', color: active ? hot : '#e6dfff', align: 'right', lean: 0.1 });
 	ctx.restore();
 }
 
@@ -490,12 +503,12 @@ function turboMeter(ctx, x, y, width, tall, run) {
 
 /** Insulated delivery-bag compartment tray with five slotted cells plus the live dispatch prompt ticker. */
 function carriedBoxes(ctx, w, h, wide, k, m, run, busy) {
-	const size = wide ? 44 * k : 30;
+	const size = wide ? 48 * k : 30;
 	const step = size * 1.22;
-	const x = wide ? m + 16 * k : w / 2 - step * 2.5;
-	const y = h - (wide ? 40 * k : 26);
+	const x = wide ? m : w / 2 - step * 2.5;
+	const y = h - (wide ? 36 * k : 26);
 	const tabW = wide ? 16 * k : 10;
-	const trayX = x - tabW;
+	const trayX = wide ? x : x - tabW;
 	const trayY = y - size * 0.96;
 	const trayW = step * MAX_BOXES + tabW + 12 * (wide ? k : 1);
 	const trayH = size * 1.26;
@@ -503,41 +516,46 @@ function carriedBoxes(ctx, w, h, wide, k, m, run, busy) {
 	const edge = full ? SNACK : '#757dd0';
 
 	ctx.save();
-	// Recessed open-top cargo bay silhouette with notched lower corners.
-	const c = 10 * (wide ? k : 1);
-	const pts = [
-		[trayX, trayY], [trayX + trayW - c, trayY], [trayX + trayW, trayY + c],
-		[trayX + trayW, trayY + trayH], [trayX + c, trayY + trayH], [trayX, trayY + trayH - c],
-	];
-	const frameW = snapWidth(ctx, 2.2);
-	ctx.fillStyle = PLATE;
-	poly(ctx, pts, frameW);
-	ctx.fill();
+	// A wide page shows the boxes alone.
+	if (!wide) {
+		// Recessed open-top cargo bay silhouette with notched lower corners.
+		const c = 10;
+		const pts = [
+			[trayX, trayY], [trayX + trayW - c, trayY], [trayX + trayW, trayY + c],
+			[trayX + trayW, trayY + trayH], [trayX + c, trayY + trayH], [trayX, trayY + trayH - c],
+		];
+		const frameW = snapWidth(ctx, 2.2);
+		ctx.fillStyle = PLATE;
+		poly(ctx, pts, frameW);
+		ctx.fill();
 
-	// Broken frame: open along the upper loading edge, solid side and bottom cradle.
-	ctx.strokeStyle = edge;
-	ctx.lineWidth = frameW;
-	strokePolyline(ctx, [
-		[trayX, trayY + trayH * 0.25], [trayX, trayY + trayH - c], [trayX + c, trayY + trayH],
-		[trayX + trayW, trayY + trayH], [trayX + trayW, trayY + c], [trayX + trayW - c, trayY],
-	], frameW);
+		// Broken frame: open along the upper loading edge, solid side and bottom cradle.
+		ctx.strokeStyle = edge;
+		ctx.lineWidth = frameW;
+		strokePolyline(ctx, [
+			[trayX, trayY + trayH * 0.25], [trayX, trayY + trayH - c], [trayX + c, trayY + trayH],
+			[trayX + trayW, trayY + trayH], [trayX + trayW, trayY + c], [trayX + trayW - c, trayY],
+		], frameW);
 
-	// Left cargo-latch stripe with subtle diagonal corporate stripes.
-	ctx.fillStyle = full ? SNACK : CYAN;
-	fillSnapRect(ctx, trayX, trayY + 4, Math.max(3, 4 * (wide ? k : 1)), trayH - c - 6);
+		// Left cargo-latch stripe with subtle diagonal corporate stripes.
+		ctx.fillStyle = full ? SNACK : CYAN;
+		fillSnapRect(ctx, trayX, trayY + 4, Math.max(3, 4), trayH - c - 6);
+	}
 
 	// Five individual backpack compartment dividers and slot indicator dots.
 	for (let i = 0; i < MAX_BOXES; i++) {
 		const slotX = x + step * i;
-		if (i > 0) {
+		if (i > 0 && !wide) {
 			ctx.fillStyle = 'rgba(185,192,240,0.18)';
 			fillSnapRect(ctx, slotX - 2, trayY + 6, 1.5, trayH - 12);
 		}
-		ctx.fillStyle = i < run.boxes ? SNACK : 'rgba(255,255,255,0.18)';
-		fillSnapRect(ctx, slotX + step * 0.5 - 6, trayY + trayH - 4, 12, 2.5);
+		if (!wide) {
+			ctx.fillStyle = i < run.boxes ? SNACK : 'rgba(255,255,255,0.18)';
+			fillSnapRect(ctx, slotX + step * 0.5 - 6, trayY + trayH - 4, 12, 2.5);
+		}
 		ctx.save();
 		ctx.translate(slotX + step * 0.5 - 2 * (wide ? k : 1), y - 2);
-		ctx.globalAlpha = i < run.boxes ? 1 : 0.16;
+		ctx.globalAlpha = i < run.boxes ? 1 : 0.22;
 		snackBox(ctx, size * 0.88, size * 0.58);
 		ctx.restore();
 	}
@@ -627,14 +645,19 @@ function practice(run) {
 }
 
 export function quietWords(run, wide) {
-	return !!dangerAhead(run)?.now || !!whatToSay(run, wide)?.action;
+	return !!(leaving(run) ?? dangerAhead(run))?.now || !!whatToSay(run, wide)?.action;
 }
 
 /** Preview a sequence with arrows. Only the step due now gets a solid key. */
 export function whatToSay(run, wide) {
 	const p = practice(run);
 	const say = (lesson, now, action = false) => lesson && { text: lesson[0], color: lesson[1], now, action };
-	if (run.aloft) return !run.diving && !run.dives && run.y > 0.7 ? say([wide ? '↓ DIVE' : 'SWIPE ↓ TO DIVE', OWL], run.lifts === 1, true) : null;
+	if (run.aloft) {
+		if (run.diving || run.dives) return null;
+		// First the stars, then the way down.
+		if (run.lift < 1.1) return run.y > 0.7 ? say([wide ? '↓ DIVE' : 'SWIPE ↓ TO DIVE', OWL], run.lifts === 1, true) : null;
+		return run.lifts === 1 && run.stars < 4 ? say(['COLLECT THE STARS', SNACK], true) : null;
+	}
 	const learned = run.handFed || run.perfects > 0;
 	if (run.turbo > 0) return say(howToSmash(run, learned), false);
 	if (run.stun > 0 || dangerAhead(run)?.now) return null;
@@ -754,6 +777,17 @@ export function drawBanner(ctx, view, banner) {
 	const enter = 1 - (1 - Math.min(1, age * 6.5)) ** 3;
 	const leave = Math.max(0, (age - 0.80) / 0.20) ** 2;
 	const alpha = Math.min(1, age * 8) * Math.min(1, (1 - age) * 5.5);
+	if (banner.text === 'SPEED UP!') {
+		const k = wide ? Math.min(1, w / 1180) * 0.86 : 0.56;
+		const x = w / 2;
+		const y = (wide ? 22 : 18) + (view.safe?.top ?? 0) + 160 * k;
+		ctx.save();
+		ctx.globalAlpha = alpha;
+		slant(ctx, x - 122 * k, y, 244 * k, 43 * k, banner.color);
+		drawText(ctx, banner.text, x, y + 8 * k, 27 * k, { face: 'blade', color: INK, align: 'center', lean: 0.1 });
+		ctx.restore();
+		return;
+	}
 	const shift = (1 - enter) * 180 - leave * 150;
 	const baseSize = (wide ? 46 : 28) * (banner.share ?? 1);
 	const size = fitSize(banner.text, baseSize, w * 0.82, { face: 'blade' });
@@ -797,10 +831,10 @@ export function drawBanner(ctx, view, banner) {
 }
 
 const RANKS = [
-	{ letter: 'SS', from: 210000, title: 'LEGEND!', color: '#7df9ff' },
-	{ letter: 'S', from: 140000, title: 'TOP DOG!', color: SNACK },
-	{ letter: 'A', from: 80000, title: 'HOT DOG!', color: PINK },
-	{ letter: 'B', from: 35000, title: 'GOOD PUP!', color: CYAN },
+	{ letter: 'SS', from: 250000, title: 'LEGEND!', color: '#7df9ff' },
+	{ letter: 'S', from: 160000, title: 'TOP DOG!', color: SNACK },
+	{ letter: 'A', from: 90000, title: 'HOT DOG!', color: PINK },
+	{ letter: 'B', from: 40000, title: 'GOOD PUP!', color: CYAN },
 	{ letter: 'C', from: 0, title: 'OH PUPS!', color: '#b99cff' },
 ];
 
@@ -827,7 +861,7 @@ const CULPRIT_LINES = {
 };
 
 /** Picks the hazard hit most often (breaking ties by the latest bump), or boasts on a zero-crash shift. */
-function culpritOf(run) {
+function culpritOf(run, proud) {
 	const bumps = run.bumps;
 	if (!bumps.length) {
 		const shaves = run.closeCalls;
@@ -836,6 +870,7 @@ function culpritOf(run) {
 			color: OWL,
 		};
 	}
+	if (bumps.length === 1 && proud) return { text: 'ONLY ONE CRASH!', color: SNACK };
 	const counts = {};
 	for (const kind of bumps) counts[kind] = (counts[kind] ?? 0) + 1;
 	let worst = bumps[bumps.length - 1];
@@ -856,150 +891,51 @@ function culpritOf(run) {
 export function drawGameOverScreen(ctx, view, run, result, age, time) {
 	const { w, h, wide } = view;
 	const dark = Math.min(0.76, age * 1.6);
-	ctx.fillStyle = blend(ctx, 0, wide ? w * 0.68 : 0, wide ? 0 : h * 0.56, [[0, `rgba(8,3,26,${dark})`], [0.7, `rgba(8,3,26,${dark * 0.84})`], [1, 'rgba(8,3,26,0)']]);
+	ctx.fillStyle = blend(ctx, 0, wide ? w * 0.68 : 0, wide ? 0 : h * 0.56, [[0, `rgba(16,5,58,${dark})`], [0.7, `rgba(16,5,58,${dark * 0.8})`], [1, 'rgba(16,5,58,0)']]);
 	ctx.fillRect(0, 0, w, h);
 	const enter = 1 - (1 - Math.min(1, age * 2.4)) ** 3;
 	const counted = Math.floor(result.score * Math.min(1, age / SCORE_SETTLED) ** 0.6);
 	const rank = rankOf(result.score);
-	const story = culpritOf(run);
-	const stats = [
-		['OWLS FED', String(run.fed), OWL],
-		['PERFECT THROWS', String(run.perfects), SNACK],
-		['FLIGHTS / DIVES', run.lifts + '/' + run.dives, OWL],
-	];
+	const story = culpritOf(run, result.score >= 40000);
 
 	if (wide) {
 		const u = Math.min(1, w / 1280);
 		ctx.save();
-		ctx.translate(w * 0.05 - (1 - enter) * 500, h * 0.068);
+		ctx.translate(w * 0.05 - (1 - enter) * 500, h * 0.06);
 		ctx.scale(u, u);
-		receiptHeader(ctx, 0, -28, 690, rank, story, time, false);
-		receiptCard(ctx, 0, 152, 690, 298, counted, result, stats, rank, age, time, false);
-		nextRank(ctx, 0, 470, 690, 25, result, rank, age, run.fed);
-		startButton(ctx, 0, 574, 690, 'PRESS ↑ TO RIDE AGAIN', time);
+		results(ctx, 0, 0, 640, 1, run, result, counted, rank, story, age, time);
+		startButton(ctx, 0, 592, 640, '↑ RIDE AGAIN', time);
 		ctx.restore();
 	} else upright(ctx, view, (w, h) => {
 		ctx.save();
 		ctx.translate(w / 2, h * 0.052);
 		ctx.scale(enter, enter);
-		receiptHeader(ctx, -230, -24, 460, rank, story, time, true);
-		receiptCard(ctx, -230, 102, 460, 246, counted, result, stats, rank, age, time, true);
-		nextRank(ctx, -230, 366, 460, 19, result, rank, age, run.fed);
+		results(ctx, -230, -24, 460, 0.72, run, result, counted, rank, story, age, time);
 		ctx.restore();
 		startButton(ctx, w / 2 - 220, h * 0.86, 440, 'TAP TO RIDE AGAIN', time);
 	});
 }
 
-function receiptHeader(ctx, x, y, w, rank, story, time, centered) {
-	if (centered) {
-		drawText(ctx, 'GAME OVER', x + w / 2, y, 20, { align: 'center', color: CYAN, edge: INK });
-		const titleSize = fitSize(rank.title, 46, w - 16, { face: 'blade' });
-		drawSign(ctx, rank.title, x + w / 2, y + 28, titleSize, { color: PINK, align: 'center', lean: 0.12, time });
-		storyStrip(ctx, x, y + 84, w, story, 18, true);
-	} else {
-		drawText(ctx, 'GAME OVER', x + 4, y, 26, { gap: 3, color: CYAN, edge: INK });
-		drawMark(ctx, x + w - 20, y + 10, 34, CYAN);
-		drawText(ctx, 'DELIVERY RECEIPT', x + w - 50, y + 4, 15, { align: 'right', color: QUIET, edge: INK });
-		const titleSize = fitSize(rank.title, 70, w - 24, { face: 'blade' });
-		drawSign(ctx, rank.title, x + 12, y + 44, titleSize, { color: PINK, lean: 0.12, time });
-		storyStrip(ctx, x, y + 135, w, story, 25, false);
-	}
+/** What he made of the shift, biggest first: his title, the score, and one line each on what went wrong, what went well and what is next. */
+function results(ctx, x, y, w, k, run, result, counted, rank, story, age, time) {
+	drawText(ctx, 'GAME OVER', x + 4 * k, y, 34 * k, { gap: 3, color: '#ffffff', edge: INK });
+	drawSign(ctx, rank.title, x + 10 * k, y + 52 * k, fitSize(rank.title, 104 * k, w - 190 * k, { face: 'blade' }), { color: PINK, lean: 0.12, time });
+	rankStamp(ctx, x + w - 68 * k, y + 92 * k, 74 * k, rank, age);
+
+	const label = drawText(ctx, 'SCORE', x + 4 * k, y + 184 * k, 26 * k, { color: CYAN, edge: INK });
+	if (!result.isBest) drawText(ctx, result.best > 0 ? 'BEST ' + grouped(result.best) : 'MOVE TO SCORE', x + w, y + 184 * k, 26 * k, { color: SNACK, align: 'right', edge: INK });
+	else if (age > 1.1) ribbon(ctx, x + label + 30 * k, y + 179 * k, 'NEW BEST!', time, k);
+	const score = grouped(counted);
+	drawText(ctx, score, x + 4 * k, y + 246 * k, fitSize(grouped(result.score), 116 * k, w - 24 * k, { face: 'blade' }), { face: 'blade', edge: INK });
+
+	drawText(ctx, story.text, x + 4 * k, y + 386 * k, fitSize(story.text, 32 * k, w - 4 * k), { color: story.color, edge: INK });
+	const stats = fitSize(run.fed + ' OWLS FED   ' + run.perfects + ' PERFECT', 32 * k, w - 12 * k);
+	drawText(ctx, run.fed + ' OWLS FED', x + 4 * k, y + 430 * k, stats, { color: '#ffffff', edge: INK });
+	drawText(ctx, run.perfects + ' PERFECT', x + w - 4 * k - textWidth(run.perfects + ' PERFECT', stats), y + 430 * k, stats, { color: SNACK, edge: INK });
+	nextRank(ctx, x + 4 * k, y + 488 * k, w - 8 * k, 31 * k, result, rank, age, run.fed);
 }
 
-/** High-contrast incident banner naming the hazard that ruined the run (or celebrating a spotless shift). */
-function storyStrip(ctx, x, y, w, story, maxSize, centered) {
-	const padX = centered ? 14 : 18;
-	const size = fitSize(story.text, maxSize, w - padX * 2 - 12);
-	const h = size + (centered ? 14 : 18);
-	const top = y - h * 0.18;
-	ctx.save();
-	ctx.strokeStyle = story.color;
-	ctx.lineWidth = snapWidth(ctx, 2.2);
-	ctx.fillStyle = PLATE;
-	cutPath(ctx, x, top, w, h, centered ? 9 : 11, ctx.lineWidth);
-	ctx.fill();
-	ctx.stroke();
-	ctx.fillStyle = story.color;
-	fillSnapRect(ctx, x, top + 4, centered ? 6 : 8, h - 8);
-	drawText(ctx, story.text, centered ? x + w / 2 + 2 : x + padX + 4, top + (h - size) / 2, size, {
-		color: story.color === OWL ? OWL : '#fff3f5',
-		align: centered ? 'center' : 'left',
-		edge: INK,
-	});
-	ctx.restore();
-}
-
-/** Delivery-receipt summary card: notched courier voucher, barcode spine, perforated tear line and official rank seal. */
-function receiptCard(ctx, x, y, w, h, counted, result, stats, rank, age, time, compact) {
-	const cut = compact ? 16 : 22;
-	const notchY = compact ? y + 120 : y + 162;
-	const nR = compact ? 7 : 9;
-	ctx.save();
-	// Offset dual-tone magenta border frames the courier voucher.
-	ctx.strokeStyle = 'rgba(255,79,216,0.45)';
-	ctx.lineWidth = snapWidth(ctx, 1.8);
-	cutPath(ctx, x + 4, y + 4, w, h, cut, ctx.lineWidth);
-	ctx.stroke();
-
-	// Main dark receipt body with side tear notches at the perforation line.
-	const cardStroke = snapWidth(ctx, 2.4);
-	ctx.fillStyle = PLATE;
-	poly(ctx, [
-		[x + cut, y], [x + w, y], [x + w, notchY - nR], [x + w - nR, notchY], [x + w, notchY + nR],
-		[x + w, y + h - cut], [x + w - cut, y + h], [x, y + h], [x, notchY + nR], [x + nR, notchY],
-		[x, notchY - nR], [x, y + cut],
-	], cardStroke);
-	ctx.fill();
-	ctx.strokeStyle = CYAN;
-	ctx.lineWidth = cardStroke;
-	ctx.stroke();
-
-	// Heavy top-left docking corner accent and left-spine courier barcode.
-	ctx.strokeStyle = PINK;
-	ctx.lineWidth = snapWidth(ctx, 5);
-	strokePolyline(ctx, [[x, y + cut * 2.1], [x, y + cut], [x + cut, y], [x + cut * 2.8, y]], ctx.lineWidth);
-
-	const leftPad = compact ? 24 : 36;
-	if (!compact) barcode(ctx, x + 12, y + 50, 10, 92, 'rgba(55,230,255,0.28)', true);
-
-	const labelSize = compact ? 16 : 21;
-	drawText(ctx, 'FINAL SCORE', x + leftPad, y + (compact ? 18 : 22), labelSize, { color: CYAN });
-	if (result.isBest && (compact || age > 1.1)) {
-		if (compact) drawText(ctx, 'NEW BEST!', x + w - 22, y + 18, 16, { color: SNACK, align: 'right' });
-		else ribbon(ctx, x + 266, y + 14, 'NEW BEST!', time);
-	} else {
-		const bestTxt = result.best > 0 ? `BEST ${grouped(result.best)}` : 'MOVE TO SCORE';
-		drawText(ctx, bestTxt, x + w - (compact ? 22 : 28), y + (compact ? 18 : 22), fitSize(bestTxt, labelSize, w * 0.45), { color: SNACK, align: 'right' });
-	}
-
-	const scoreStr = grouped(counted);
-	const scoreMax = compact ? 52 : 80;
-	const scoreSize = fitSize(scoreStr, scoreMax, w - leftPad - (compact ? 28 : 42), { face: 'blade' });
-	drawText(ctx, scoreStr, x + leftPad + 4, y + (compact ? 54 : 68) + (scoreMax - scoreSize) * 0.35, scoreSize, { face: 'blade' });
-
-	// Perforated dashed tear-line across the receipt separating total from itemized courier stats.
-	ctx.fillStyle = 'rgba(55,230,255,0.34)';
-	for (let dx = x + nR + 8; dx < x + w - nR - 12; dx += 14) fillSnapRect(ctx, dx, notchY - 1, 8, 2);
-
-	const valRight = compact ? x + 314 : x + 468;
-	stats.forEach(([name, value, color], i) => {
-		const ry = notchY + (compact ? 14 + i * 34 : 16 + i * 38);
-		const nSize = compact ? 15 : 22;
-		const vSize = compact ? 22 : 28;
-		const nameW = drawText(ctx, name, x + leftPad, ry + 3, fitSize(name, nSize, valRight - x - leftPad - 64), { color: '#d9cffc' });
-		const valW = drawText(ctx, value, valRight, ry, fitSize(value, vSize, 96), { color, align: 'right' });
-		// Dotted receipt leader connects each stat label to its right-aligned figure.
-		const dStart = x + leftPad + nameW + 10;
-		const dEnd = valRight - valW - 10;
-		ctx.fillStyle = 'rgba(185,192,240,0.22)';
-		for (let dx = dStart; dx < dEnd - 4; dx += 8) fillSnapRect(ctx, dx, ry + (compact ? 14 : 18), 3, 2);
-	});
-
-	rankStamp(ctx, compact ? x + 388 : x + 580, compact ? y + 184 : y + 230, compact ? 45 : 66, rank, age);
-	ctx.restore();
-}
-
-/** Perforated tear-off progress stub showing exact progress toward the next courier rank. */
+/** How far it is to the next rank. */
 function nextRank(ctx, x, y, width, size, { score }, { above, from, color }, age, fed) {
 	if (age < SCORE_SETTLED) return;
 	const filled = 1 - (1 - Math.min(1, (age - SCORE_SETTLED) * 1.6)) ** 3;
@@ -1010,36 +946,22 @@ function nextRank(ctx, x, y, width, size, { score }, { above, from, color }, age
 	const label = training ? 'GOAL:' : above ? 'NEXT:' : 'NOW BEAT';
 	const goalTitle = goal.title.replace('!', '');
 	const rightText = training ? fed + '/' + target : above ? `${grouped(goal.from - score)} TO GO` : '';
-	const pad = size * 0.72;
-	const boxY = y - size * 0.55;
-	const boxH = size * 3.55;
-	const cut = Math.min(16, boxH * 0.22);
 
 	ctx.save();
-	ctx.strokeStyle = goal.color;
-	ctx.lineWidth = snapWidth(ctx, 2.2);
-	ctx.fillStyle = PLATE;
-	cutPath(ctx, x, boxY, width, boxH, cut, ctx.lineWidth);
-	ctx.fill();
-	ctx.stroke();
-	// Left accent strip marks the tear-off progress stub.
-	ctx.fillStyle = goal.color;
-	fillSnapRect(ctx, x, boxY + cut, 5, boxH - cut - 4);
-
 	const leftW = textWidth(label, 1) + 0.85 + textWidth(goalTitle, 1);
 	const rightW = rightText ? textWidth(rightText, 1) : 0;
 	const minGap = rightText ? 1.8 : 0;
-	const textSize = Math.min(size, (width - pad * 2) / (leftW + rightW + minGap));
+	const textSize = Math.min(size, width / (leftW + rightW + minGap));
 	const textY = y + (size - textSize) * 0.5;
-	const labelW = drawText(ctx, label, x + pad, textY, textSize, { color: '#ffffff' });
-	drawText(ctx, goalTitle, x + pad + labelW + textSize * 0.85, textY, textSize, { color: goal.color });
-	if (rightText) drawText(ctx, rightText, x + width - pad, textY, textSize, { color: '#ffffff', align: 'right' });
+	const labelW = drawText(ctx, label, x, textY, textSize, { color: '#ffffff', edge: INK });
+	drawText(ctx, goalTitle, x + labelW + textSize * 0.85, textY, textSize, { color: goal.color, edge: INK });
+	if (rightText) drawText(ctx, rightText, x + width, textY, textSize, { color: '#ffffff', align: 'right', edge: INK });
 
-	// Stepped segmented gauge cells inside the progress bar.
-	const barX = x + pad;
-	const barW = width - pad * 2;
+	if (share >= 1 && !training) return ctx.restore(); // nothing above him to fill up to
+	const barX = x;
+	const barW = width;
 	const barY = y + size * 1.55;
-	const barH = size * 1.02;
+	const barH = size * 0.8;
 	const segs = training ? target : 18;
 	const gap = 4;
 	const segW = (barW - gap * (segs - 1)) / segs;
@@ -1058,7 +980,7 @@ export function drawSoundHint(ctx, view, muted, toast) {
 	if (toast) drawText(ctx, toast.text, w / 2, h * 0.88, wide ? 24 : 17, { color: CYAN, align: 'center', glow: 0.2 });
 	else if (wide) {
 		const text = muted ? 'M: UNMUTE' : 'M: MUTE';
-		drawText(ctx, text, w - 28, h - 40, 14, { align: 'right', color: QUIET, edge: 'rgba(10,4,32,0.85)' });
+		drawText(ctx, text, w - 44, h - 58, 20, { align: 'right', color: QUIET, edge: 'rgba(10,4,32,0.85)' });
 	}
 }
 
@@ -1102,13 +1024,14 @@ function rankStamp(ctx, x, y, r, rank, age) {
 	ctx.restore();
 }
 
-function ribbon(ctx, x, y, text, time) {
-	const width = textWidth(text, 20) + 38;
+function ribbon(ctx, x, y, text, time, k) {
+	const width = textWidth(text, 27) + 38;
 	ctx.save();
-	ctx.translate(x + width / 2, y + 18);
+	ctx.translate(x + width * k / 2, y + 18 * k);
+	ctx.scale(k, k);
 	ctx.rotate(Math.sin(time * 4) * 0.018);
 	slant(ctx, -width / 2, -18, width, 36, SNACK);
-	drawText(ctx, text, 0, -10, 20, { color: '#3b1400', align: 'center' });
+	drawText(ctx, text, 0, -13.5, 27, { color: '#3b1400', align: 'center' });
 	ctx.restore();
 }
 
@@ -1143,15 +1066,19 @@ function startButton(ctx, x, y, width, text, time) {
 		slant(ctx, at + 11, y + 23, 4, 28, 'rgba(255,255,255,0.55)');
 	}
 
-	const size = fitSize(text, 28, width - 108);
+	const size = fitSize(text, 40, width - 108);
 	drawText(ctx, text, x + width / 2, y + (h - size) / 2, size, { align: 'center', edge: 'rgba(42,10,60,0.45)' });
 	ctx.restore();
 }
 
 /** Give the second press its own line above the basic controls. */
-function keyLegend(ctx, x, y) {
-	drawText(ctx, 'AT EDGE: PRESS AGAIN TO FEED', x, y, 26, { face: 'blade', color: OWL, lean: 0.06, edge: INK });
-	drawText(ctx, '←→ MOVE  ↑ JUMP  ↓ SLIDE  ↑↑ FLY', x, y + 42, 21, { color: '#ffffff', edge: INK });
+function keyLegend(ctx, x, y, keys, size, page) {
+	if (page) size = Math.min(size, (page - 36) / (textWidth('60 SEC', 1) + 2.2 + textWidth(keys, 1)));
+	const long = textWidth('60 SEC', size) + size * 1.3;
+	if (page) x = (page - long - size * 0.9 - textWidth(keys, size)) / 2;
+	slant(ctx, x, y - size / 3, long, size * 1.67, SNACK);
+	drawText(ctx, '60 SEC', x + size * 0.65, y, size, { color: '#2a0a3c' });
+	drawText(ctx, keys, x + long + size * 0.9, y, size, { color: '#ffffff', edge: INK });
 }
 
 /** Scales down a font size automatically so varying glyph widths never clip their container. */
@@ -1204,27 +1131,6 @@ function strokePolyline(ctx, pts, strokeW = ctx.lineWidth) {
 		else ctx.lineTo(px, py);
 	}
 	ctx.stroke();
-}
-
-function terminalCorner(ctx, x, y, len, sx, sy, color) {
-	ctx.save();
-	ctx.strokeStyle = color;
-	ctx.globalAlpha = 0.55;
-	ctx.lineWidth = snapWidth(ctx, 2);
-	strokePolyline(ctx, [[x + sx * len, y], [x, y], [x, y + sy * len]], ctx.lineWidth);
-	ctx.restore();
-}
-
-function barcode(ctx, x, y, w, h, color, vertical = false) {
-	const bars = [2, 1, 3, 1, 2, 1, 1, 2, 3, 1];
-	const total = bars.reduce((a, b) => a + b + 1, 0);
-	ctx.fillStyle = color;
-	let pos = 0;
-	for (const weight of bars) {
-		if (vertical) fillSnapRect(ctx, x, y + (pos / total) * h, w, (weight / total) * h);
-		else fillSnapRect(ctx, x + (pos / total) * w, y, (weight / total) * w, h);
-		pos += weight + 1;
-	}
 }
 
 function poly(ctx, pts, strokeW = 0) {

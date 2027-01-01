@@ -104,7 +104,7 @@ RIDE = dict(
     knee_l=(0.55, 0.85, 0.1), knee_r=(0.95, -0.25, 0.1),
     # Arms as anyone would describe them: the upper arm raised so far from hanging, toward there; the forearm raised so far, toward there.
     # Degrees, seen from his own chest: 0 is straight out to that side, 90 ahead of him, below 0 behind him.
-    arm_l=(54, -20, 56, 60), arm_r=(60, -38, 52, 50),  # ready, as in any sport: elbows out and a little back, forearms ahead and low, never level; the left one leads, the right one balances behind it
+    arm_l=(38, -16, 26, 74), arm_r=(41, -42, 18, 40),  # at ease: the upper arms hang from his shoulders, bent elbows bring the paws beside his waist; the left one leads, the right one trails behind it
     hand_l=(0, 0, 0), elbow_l=(-0.3, -0.5, -1.0), palm_l=(0, 0, 0), hand_r=(0, 0, 0), elbow_r=(0.3, -0.5, -1.0),  # or simply where a hand is and the way its elbow points
     strap_l=0.0, strap_r=0.0, edge_r=0.0,  # how far a paw has gone to the strap on his chest, or to the edge of the board
     board=(0, 0, 0), board_turn=(0, 0, 0), root_turn=(0, 0, 0), root=(0, 0, 0),
@@ -158,7 +158,7 @@ def alive(base, t, period, much=1.0):
     shift, after, late_, breath = swing(t, period), swing(t, period, 0.14), swing(t, period, 0.22), swing(t, period / 2, 0.2)
     return dict(
         hips=add(base['hips'], 0, 0.030 * shift * much, 0.010 * breath * much), spine=add(base['spine'], 0, -2.5 * shift * much, 0), chest=add(base['chest'], 4 * after * much, -2.2 * breath, 0),
-        arm_l=add(base['arm_l'], 6 * after * much, -10 * after * much, 11 * late_ * much, -12 * late_ * much), arm_r=add(base['arm_r'], -6 * after * much, 9 * after * much, -10 * late_ * much, 11 * late_ * much),
+        arm_l=add(base['arm_l'], 7 * after * much, 18 * after * much, 14 * late_ * much, 10 * late_ * much), arm_r=add(base['arm_r'], -6 * after * much, 16 * after * much, -12 * late_ * much, 12 * late_ * much),
     )
 
 
@@ -171,7 +171,7 @@ def ride(t):
 
 FAST = pose(
     hips=(0.0, -0.08, 0.350), hips_turn=(-62, 16, 0), spine=(13, 15, 2), chest=(46, 12, 2), neck=(5, -12, -1), head=(7, -18, -2),
-    foot_l=(0.01, 0.36, -62), foot_r=(-0.01, -0.36, -86), arm_l=(59, -28, 60, 64), arm_r=(66, -44, 54, 54),
+    foot_l=(0.01, 0.36, -62), foot_r=(-0.01, -0.36, -86), arm_l=(46, -28, 42, 74), arm_r=(50, -52, 30, 46),
     open_l=-0.5, open_r=-0.5, jaw=12.0,
 )
 
@@ -397,7 +397,7 @@ def surf(t):
     return ridden(RIDE, real('134_15', 0.30 + 1.3 * t / 1.1), much=1.6, tilt=1.3, arms_real=0.3, board_turn=(0, 0, 9 * swing(t, 0.55) * on), jaw=5 + 14 * on, happy=1.0 if 0.2 < t < 0.95 else 0.0, tail=(15 * swing(t, 0.44) * on, 0), open_l=0.6 * on, open_r=0.6 * on, arm_l=add(RIDE['arm_l'], 12 * on, 2 * on, 32 * on, 8 * on), arm_r=add(RIDE['arm_r'], 22 * on, 4 * on, 28 * on, -12 * on))
 
 
-HOT = pose(FAST, hips=(0.0, -0.06, 0.365), arm_l=(66, -22, 84, 48), open_l=0.0, arm_r=(68, -40, 74, 30), open_r=0.0, jaw=20.0)
+HOT = pose(FAST, hips=(0.0, -0.06, 0.365), arm_l=(54, -26, 64, 62), open_l=0.0, arm_r=(58, -48, 46, 42), open_r=0.0, jaw=20.0)
 
 
 def hot(t):
@@ -414,12 +414,12 @@ STAND = pose(
 
 
 def title(t):
-    """Something is right behind him: straight at us, low over a shaking board, arms in the air, all eyes and mouth."""
-    shiver, bob, sway, flail = swing(t, 0.2), swing(t, 0.5), swing(t, 2), swing(t, 0.5, 0.15)
+    """He has just seen who is after the snack: eyes like plates, mouth open, one paw holds it out and the rest of him leans away."""
+    bob, sway, late_ = swing(t, 1), swing(t, 4), swing(t, 1, 0.2)
     return pose(
-        hips=(0.03 * sway, -0.05, 0.40 + 0.022 * bob), hips_turn=(-44, 8, 4 * sway), spine=(10, 4, 3), chest=(22 + 3 * sway, 0, 4 - 3 * sway), neck=(8, -4, 0), head=(6 + 4 * sway, -6 + 2 * bob, -7 + 1.2 * shiver),
-        arm_l=(92 + 9 * flail, 30, 138 + 12 * flail, 40), arm_r=(94 - 9 * flail, 8, 142 - 12 * flail, 30), palm_l=(0, 0, 6 * flail), show=1.0,
-        board_turn=(16 + 5 * sway, 7 + 2 * bob, 6 * swing(t, 1)), shock=1 + 0.035 * shiver, jaw=47 + 4 * shiver, ears=(5 * bob, 34 + 5 * bob), tail=(34 + 14 * swing(t, 0.4), 8),
+        STAND, hips=(0.05 + 0.015 * sway, -0.02, 0.48 + 0.012 * bob), hips_turn=(8, 2, 7), spine=(1, 2, 6), chest=(2, 0, 7 + 1.5 * late_), neck=(2, 1, 1), head=(15 + 2 * late_, 3 + 1.5 * bob, 7 + 2 * late_),
+        arm_l=(58 + 2 * bob, 6, 64 + 3 * late_, 10), stretch_l=1.0, arm_r=(84 + 4 * late_, 8, 128 + 5 * bob, 20), show=0.55, shock=1.0,
+        board_turn=(72 + 3 * sway, 2 * bob, 5 + 2 * sway), jaw=40 + 4 * bob, ears=(0, -20 + 6 * late_), tail=(50 + 10 * swing(t, 0.4), 6),
     )
 
 

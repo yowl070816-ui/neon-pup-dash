@@ -21,7 +21,7 @@ from shops import AHEAD, BACK, LEFT, STREET, UP, bone_icon, bulbs, glowing, lant
 from studio import step
 
 # Pixels along a side of a picture: its colours, and the light on it. The hazards come closest, and share one sheet.
-SIZES = {'props': (4096, 2048), 'stalls': (2048, 1024)}
+SIZES = {'props': (4096, 2048), 'stalls': (2048, 1024), 'chaser': (2048, 1024)}
 TOWARD = vec(0, -1, 0)  # the side of a thing the pup sees first; reading direction there is +x
 
 
@@ -558,7 +558,7 @@ def horn(p, n, seed):
     return blend(plain('#fff1d6', 0.10, 0.10)(p, n, seed), rgb('#3a2430'), smoothstep(0.72, 1.0, t)) * (0.90 + 0.10 * smoothstep(-0.4, 0.4, ring) - 0.0 * t)[:, None]
 
 
-MATERIALS.update({'monster': (bull_red, 0.24, 0.12), 'horn': (horn, 0.20, 0), 'plate': (plain('#ffe9b0', 0.10, 0.25), 0.4, 0.05)})
+MATERIALS.update({'bull lip': (metal('#cf1610', -0.1), 0.22, 0.12), 'gums': (plain('#6e0a2c', 0.10, 0.06), 0.18, 0), 'maw': (plain('#3a0618', 0.10, 0.05), 0.5, 0), 'deep maw': (plain('#12020a', 0.10, 0.05), 0.6, 0), 'bull tongue': (plain('#7c1030', 0.10, 0.06), 0.34, 0), 'monster': (bull_red, 0.24, 0.12), 'horn': (horn, 0.20, 0), 'plate': (plain('#ffe9b0', 0.10, 0.25), 0.4, 0.05)})
 BULL_EYE = (0.48, 0.36)  # how far from the middle, and the radius
 
 
@@ -614,21 +614,8 @@ def bull_lens(kit):
     optic_light(kit, 0.365)
 
 
-def truck(kit):
-    """Go round it. The back of a delivery truck, 7 m of it, and that back is a steel bull: horns, a ring in its nose, and for a mouth the roll-up door, torn open in points."""
-    w, h, floor_ = 1.05, 3.0, 0.62
-    kit.box((-w, 0.14, floor_), (w, 5.2, h), 'truck body', bevel=0.12, share=1.2)
-    for z in (0.95, 1.12):
-        kit.box((-w - 0.006, 0.30, z), (w + 0.006, 5.05, z + 0.09), 'truck red', skip='zZyY', share=0.5)
-    place = bull_front(kit, True)
-    # The hole, then the door's slats hanging torn over it, and what is left of them standing up from below.
-    hole = [(x, z) for x in np.linspace(-0.86, 0.86, 17) for z in np.linspace(0.56, 1.50, 7)]
-    kit.add([place(x, z, 0.012) for x, z in hole], [(i, i + 7, i + 8, i + 1) for i in range(16 * 7) if i % 7 != 6], 'dark throat', share=0.9)
-    for z in (0.98, 1.10):  # a furnace glows behind
-        kit.tube([place(x, z, 0.012) for x in np.linspace(-0.70, 0.70, 13)], 0.026, 'neon', 6, glow=('danger', 2.2), share=0.15)
-    torn(kit, place, 1.49, (1.16, 1.00, 1.18, 0.96, 1.18, 1.00, 1.16), 0.87)
-    kit.tube([place(x, 1.52, 0.03) for x in np.linspace(-0.92, 0.92, 17)], 0.055, 'dark metal', 9, share=0.4)
-    kit.tube([place(x, z, 0.075) for x, z in [(-0.95, 0.94), *[(x, 1.55) for x in np.linspace(-0.95, 0.95, 13)], (0.95, 0.94)]], 0.024, 'neon', 6, glow=('danger', 2.8), share=0.2)
+def bull_face(kit, place):
+    """What is above its mouth: a snout, one eye of its own, and a steel half with a camera in it."""
     nose = place(0.0, 1.72, 0.0)
     blob(kit, nose + vec(0, -0.02, 0), 0.30, 0.13, 0.13, 'brow', 20, share=0.5)
     for s in (-1, 1):
@@ -647,25 +634,146 @@ def truck(kit):
     optic(kit, eye, 0.365, light=False)
     inner, outer = eye + vec(-0.40, -0.13, 0.12), eye + vec(0.45, -0.09, 0.42)
     kit.tube(curve([inner, (inner + outer) / 2 + vec(0, -0.05, 0.02), outer], 7), np.linspace(0.135, 0.085, 7), 'gun plate', 4, share=0.4)
-    # Hoses from its temple into the cheek, and a ram each side that works the jaw.
+    # Hoses from its temple into the cheek.
     for k in range(2):
         hose(kit, [place(0.90 - 0.10 * k, 2.62, 0.02), place(1.00, 2.30, 0.10 + 0.03 * k), place(0.98, 1.95, 0.10 + 0.03 * k), place(0.86 - 0.12 * k, 1.68, 0.03)], 0.034)
-    for s in (-1, 1):
-        ram(kit, (s * 1.065, -0.02, 1.62), (s * 1.045, -0.02, 0.50), 0.046)
+
+
+def bull_rivets(kit, place):
     # Rivets round the plate, and hinges where the door was hung.
     for x, z in [*((x, 2.90) for x in np.linspace(-0.72, 0.72, 9)), *((s * 0.985, z) for s in (-1, 1) for z in np.linspace(1.72, 2.62, 6))]:
         at = place(x, z, 0.0)
         kit.lathe([(0.026, -0.01), (0.022, 0.010), (0.0, 0.018)], at, 'steel', 7, axis=(x * 0.3, -1, 0.0), share=0.02)
+
+
+def bull_horn(kit, s):
+    kit.lathe([(0.17, -0.06), (0.185, 0.0), (0.17, 0.07), (0.13, 0.09)], (s * 0.76, 0.42, 2.98), 'brow', 16, axis=(s * 0.5, 0, 1), share=0.3)
+    kit.tube(curve([(s * 0.76, 0.42, 3.0), (s * 0.95, 0.40, 3.20), (s * 1.02, 0.34, 3.42), (s * 0.90, 0.26, 3.66)], 13), np.linspace(0.135, 0.008, 13), 'horn' if s < 0 else 'chrome', 16, share=0.8)
+    if s > 0:  # lost once, and replaced: three rings of light round a steel one
+        for x, z, r, axis in ((0.885, 0.13, 0.128, (0.55, 0, 0.8)), (0.985, 0.29, 0.100, (0.25, -0.2, 1)), (1.015, 0.43, 0.072, (-0.1, -0.3, 1))):
+            kit.lathe([(r, -0.018), (r + 0.018, -0.012), (r + 0.018, 0.012), (r, 0.018)], (x, 0.385 - 0.09 * z, 3.0 + z), 'neon', 16, axis=axis, glow=('danger', 2.2), share=0.06)
+
+
+def soft(rows):
+    """The normals of a net of points, rows x columns, each row a closed ring."""
+    rows = np.asarray(rows, float)
+    along = np.gradient(rows, axis=0)
+    around = np.roll(rows, -1, axis=1) - np.roll(rows, 1, axis=1)
+    n = np.cross(around, along)
+    return n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9)
+
+
+def net(kit, rows, mat, flip=False, **rest):
+    """Skins closed rings of points, one after another."""
+    rows = np.asarray(rows, float)
+    n, m = rows.shape[:2]
+    normals = soft(rows) * (-1 if flip else 1)
+    kit.add(rows.reshape(-1, 3), [(i * m + k, i * m + (k + 1) % m, (i + 1) * m + (k + 1) % m, (i + 1) * m + k) for i in range(n - 1) for k in range(m)], mat, normals=normals.reshape(-1, 3), **rest)
+
+
+MAW = (0.92, 0.84, 0.74)  # the open mouth: half its width, its middle, half its height
+
+
+def maw_edge(a, size=1.0, square=2.7):
+    """Where the rim of the mouth is, at an angle from the right, going up."""
+    corner = lambda v: math.copysign(abs(v) ** (2 / square), v)
+    return vec(MAW[0] * size * corner(math.cos(a)), 0, MAW[1] + MAW[2] * size * corner(math.sin(a)))
+
+
+def fang(kit, a, long, thick, mat, y=-0.05):
+    """A curved tooth on the rim at that angle: in toward the middle, and out at whoever is before it."""
+    root = maw_edge(a, 1.02) + vec(0, y, 0)
+    way = vec(-root[0] * 0.30, 0, MAW[1] - root[2])
+    way = way / np.linalg.norm(way)
+    points = curve([root - way * 0.06, root + way * long * 0.5 + vec(0, -0.10, 0), root + way * long + vec(0, -0.07, 0)], 9)
+    kit.tube(points, thick * np.array([0.92, 1.0, 0.96, 0.86, 0.72, 0.55, 0.37, 0.19, 0.02]), mat, 14, caps=False, glow=('white', 0.30) if mat == 'tooth' else None, share=0.5)
+    kit.lathe([(thick * 1.34, -0.03), (thick * 1.30, 0.03), (thick * 1.02, 0.075), (thick * 0.8, 0.06)], root - way * 0.02, 'gums', 14, axis=way, share=0.2)
+
+
+def chaser(kit):
+    """The bull truck as it is on the title: right behind him, and its mouth open as wide as a garage."""
+    place = swell(kit, 1.06, 1.46, 3.03, 0.12, 0.24, 0.30, 'monster', share=1.8)
+    kit.box((-1.05, 0.30, -0.45), (1.05, 5.2, 3.0), 'truck body', bevel=0.12, share=0.5)
+    bull_face(kit, place)
+    bull_rivets(kit, place)
+    for s in (-1, 1):
+        bull_horn(kit, s)
+    bulbs(kit, [(x, 0.16, 3.05) for x in (-0.36, -0.18, 0, 0.18, 0.36)], 'tail', 0.05, 2.4)
+    angles = np.arange(56) / 56 * math.tau
+    # Red cheeks from the side of the truck to the lips, then the throat, darker the deeper.
+    outer = [vec(1.07 * math.copysign(abs(math.cos(a)) ** 0.28, math.cos(a)), 0.16, 0.76 + 0.92 * math.copysign(abs(math.sin(a)) ** 0.28, math.sin(a))) for a in angles]
+    rim = [maw_edge(a, 1.07) for a in angles]
+    net(kit, [[o + (r - o) * k + vec(0, -0.16 * math.sin(k * 1.9), 0) for o, r in zip(outer, rim)] for k in (0, 0.25, 0.5, 0.75, 1)], 'bull lip', flip=True, share=0.9)
+    hole = lambda size, y, drop=0.0: [maw_edge(a, size) + vec(0, y, -drop) for a in angles]
+    net(kit, [hole(1.0, -0.06), hole(0.99, 0.10), hole(0.93, 0.32)], 'maw', flip=True, share=0.6)
+    net(kit, [hole(0.93, 0.32), hole(0.88, 0.7), hole(0.72, 1.3), hole(0.45, 1.9, 0.10), hole(0.02, 2.2, 0.16)], 'deep maw', flip=True, share=0.5)
+    for size, y in ((0.90, 0.46), (0.82, 0.90)):
+        kit.tube([maw_edge(a, size) + vec(0, y, 0) for a in np.linspace(0.12 * math.pi, 0.88 * math.pi, 25)], 0.045, 'maw', 8, share=0.15)
+    kit.tube([maw_edge(a, 1.05) + vec(0, -0.15, 0) for a in np.linspace(-0.05 * math.pi, 1.05 * math.pi, 41)], 0.075, 'gums', 10, share=0.4)
+    kit.tube([maw_edge(a, 1.135) + vec(0, -0.13, 0) for a in np.linspace(0, math.pi, 41)], 0.026, 'neon', 6, glow=('danger', 2.6), share=0.2)
+    for a, long, thick, mat in ((0.97, 0.36, 0.110, 'tooth'), (0.85, 0.50, 0.130, 'tooth'), (0.735, 0.74, 0.160, 'tooth'), (0.615, 0.46, 0.125, 'tooth'), (0.50, 0.40, 0.115, 'tooth'), (0.385, 0.46, 0.125, 'tooth'), (0.265, 0.74, 0.160, 'chrome'), (0.15, 0.50, 0.130, 'tooth'), (0.03, 0.36, 0.110, 'tooth')):
+        fang(kit, a * math.pi, long, thick, mat, -0.09)
+    for s in (-1, 1):
+        ram(kit, (s * 1.10, -0.04, 1.58), (s * 1.10, -0.04, -0.16), 0.052)
+
+
+def chaser_jaw(kit):
+    """Its lower jaw: lip, teeth, a tongue hanging out at one side, and the bumper. About the middle of the mouth."""
+    low = np.linspace(-0.97 * math.pi, -0.03 * math.pi, 41)
+    kit.tube([maw_edge(a, 1.05) + vec(0, -0.17, 0) for a in low], 0.085, 'gums', 10, share=0.4)
+    kit.tube([maw_edge(a, 1.15) + vec(0, -0.15, 0) for a in low], 0.026, 'neon', 6, glow=('danger', 2.6), share=0.2)
+    for a, long, thick, mat in ((0.95, 0.38, 0.115, 'tooth'), (0.83, 0.48, 0.130, 'tooth'), (0.71, 0.66, 0.155, 'tooth'), (0.59, 0.42, 0.125, 'tooth'), (0.475, 0.36, 0.110, 'tooth'), (0.36, 0.42, 0.125, 'chrome'), (0.24, 0.66, 0.155, 'tooth'), (0.12, 0.48, 0.130, 'tooth'), (0.02, 0.36, 0.110, 'tooth')):
+        fang(kit, -a * math.pi, long, thick, mat, -0.11)
+    spine = np.array(curve([(0.05, 1.3, 0.42), (0.10, 0.6, 0.27), (0.24, 0.0, 0.25), (0.42, -0.32, 0.18), (0.50, -0.44, -0.06), (0.52, -0.40, -0.26)], 19))
+    wide = np.interp(np.linspace(0, 1, 19), [0, 0.4, 0.75, 0.93, 1], [0.36, 0.30, 0.22, 0.15, 0.03])
+    ahead = np.gradient(spine, axis=0)
+    ahead /= np.linalg.norm(ahead, axis=1, keepdims=True)
+    rows = []
+    for at, way, w in zip(spine, ahead, wide):
+        side = vec(1, 0, 0) - way * way[0]
+        side = side / np.linalg.norm(side)
+        up = np.cross(side, way) * (-1 if np.cross(side, way) @ vec(0, -0.3, 1) < 0 else 1)
+        rows.append([at + side * w * math.cos(b) + up * (0.085 * math.sin(b) * min(1, w / 0.15) - 0.045 * math.exp(-(math.cos(b) * 4) ** 2) * (math.sin(b) > 0)) for b in np.arange(22) / 22 * math.tau])
+    net(kit, rows, 'bull tongue', share=0.8)
+    kept = kit.move.copy()
+    kit.move[2, 3] -= 0.86
+    kit.box((-0.74, -0.34, 0.36), (0.74, 0.10, 0.60), 'stripes', bevel=0.05, share=1.0)
+    kit.box((-1.10, -0.27, 0.40), (1.10, 0.16, 0.57), 'chrome', bevel=0.04, share=0.5)
+    kit.box((-0.25, -0.365, 0.40), (0.25, -0.34, 0.56), 'plate', bevel=0.012, share=0.4)
+    kit.words('MOO 60', (0.0, -0.365, 0.535), BACK, UP, 0.105, 'slab', 'dark', stand=0.006, thick=0.008)
+    for s in (-1, 1):
+        lamp = vec(s * 0.90, -0.34, 0.50)
+        kit.lathe([(0.0, -0.06), (0.155, -0.05), (0.165, 0.0), (0.14, 0.04), (0.115, 0.03)], lamp, 'chrome', 22, axis=TOWARD, share=0.3)
+        kit.lathe([(0.12, 0.02), (0.08, 0.05), (0.0, 0.06)], lamp, 'lamp', 18, axis=TOWARD, glow=('tail', 2.8), share=0.2)
+    kit.move = kept
+
+
+def truck(kit):
+    """Go round it. The back of a delivery truck, 7 m of it, and that back is a steel bull: horns, a ring in its nose, and for a mouth the roll-up door, torn open in points."""
+    w, h, floor_ = 1.05, 3.0, 0.62
+    kit.box((-w, 0.14, floor_), (w, 5.2, h), 'truck body', bevel=0.12, share=1.2)
+    for z in (0.95, 1.12):
+        kit.box((-w - 0.006, 0.30, z), (w + 0.006, 5.05, z + 0.09), 'truck red', skip='zZyY', share=0.5)
+    place = bull_front(kit, True)
+    # The hole, then the door's slats hanging torn over it, and what is left of them standing up from below.
+    hole = [(x, z) for x in np.linspace(-0.86, 0.86, 17) for z in np.linspace(0.56, 1.50, 7)]
+    kit.add([place(x, z, 0.012) for x, z in hole], [(i, i + 7, i + 8, i + 1) for i in range(16 * 7) if i % 7 != 6], 'dark throat', share=0.9)
+    for z in (0.98, 1.10):  # a furnace glows behind
+        kit.tube([place(x, z, 0.012) for x in np.linspace(-0.70, 0.70, 13)], 0.026, 'neon', 6, glow=('danger', 2.2), share=0.15)
+    torn(kit, place, 1.49, (1.16, 1.00, 1.18, 0.96, 1.18, 1.00, 1.16), 0.87)
+    kit.tube([place(x, 1.52, 0.03) for x in np.linspace(-0.92, 0.92, 17)], 0.055, 'dark metal', 9, share=0.4)
+    kit.tube([place(x, z, 0.075) for x, z in [(-0.95, 0.94), *[(x, 1.55) for x in np.linspace(-0.95, 0.95, 13)], (0.95, 0.94)]], 0.024, 'neon', 6, glow=('danger', 2.8), share=0.2)
+    bull_face(kit, place)
+    # A ram each side works the jaw.
+    for s in (-1, 1):
+        ram(kit, (s * 1.065, -0.02, 1.62), (s * 1.045, -0.02, 0.50), 0.046)
+    bull_rivets(kit, place)
     # Two pipes behind the horns, black at the mouth.
     for s in (-1, 1):
         kit.tube(curve([(s * 0.42, 0.75, h - 0.05), (s * 0.42, 0.75, h + 0.34), (s * 0.44, 0.86, h + 0.52)], 9), 0.070, 'chrome', 12, caps=False, share=0.3)
         kit.lathe([(0.074, 0.0), (0.086, 0.03), (0.066, 0.05), (0.0, 0.0)], (s * 0.44, 0.86, h + 0.51), 'dark throat', 12, axis=(s * 0.1, 0.55, 1), share=0.05)
     for s in (-1, 1):
-        kit.lathe([(0.17, -0.06), (0.185, 0.0), (0.17, 0.07), (0.13, 0.09)], (s * 0.76, 0.42, h - 0.02), 'brow', 16, axis=(s * 0.5, 0, 1), share=0.3)
-        kit.tube(curve([(s * 0.76, 0.42, h), (s * 0.95, 0.40, h + 0.20), (s * 1.02, 0.34, h + 0.42), (s * 0.90, 0.26, h + 0.66)], 13), np.linspace(0.135, 0.008, 13), 'horn' if s < 0 else 'chrome', 16, share=0.8)
-        if s > 0:  # lost once, and replaced: three rings of light round a steel one
-            for x, z, r, axis in ((0.885, 0.13, 0.128, (0.55, 0, 0.8)), (0.985, 0.29, 0.100, (0.25, -0.2, 1)), (1.015, 0.43, 0.072, (-0.1, -0.3, 1))):
-                kit.lathe([(r, -0.018), (r + 0.018, -0.012), (r + 0.018, 0.012), (r, 0.018)], (x, 0.385 - 0.09 * z, h + z), 'neon', 16, axis=axis, glow=('danger', 2.2), share=0.06)
+        bull_horn(kit, s)
         for y in (0.9, 1.5, 5.7):
             tread = [(0.42 - 0.018 * (k % 2) - 0.03 * abs(k / 4 - 1) ** 3, -0.11 + 0.0275 * k) for k in range(9)]
             kit.lathe([(0.0, -0.13), (0.20, -0.13), (0.22, -0.09), (0.34, -0.14), *tread, (0.34, 0.14), (0.28, 0.13)], (s * 0.90, y, 0.42), 'rubber', 26, axis=(-s, 0, 0), share=0.4)
@@ -697,6 +805,138 @@ def truck(kit):
             kit.tube([(s * (w + 0.045), 0.32, z), (s * (w + 0.045), 5.0, z)], 0.02, 'neon', 5, glow=('danger', 2.0), share=0.15)
         for y in (0.7, 2.0, 3.4, 4.6):
             kit.box((min(s * w, s * (w + 0.05)), y - 0.07, 0.76), (max(s * w, s * (w + 0.05)), y + 0.07, 0.84), 'lamp', glow=('tail', 1.8), share=0.15)
+    truck_chassis(kit)
+
+
+def truck_chassis(kit):
+    """Detailed steel undercarriage for flipped truck views: frame rails, axles, differentials, driveshaft, exhaust, tanks, lines and dim red sills."""
+    rng_state = kit.rng.bit_generator.state
+    try:
+        # Recessed oily belly pan covering both cargo box and cab undersides (z = 0.44..0.455), hidden during upright driving.
+        kit.box((-0.92, 0.28, 0.44), (0.92, 6.84, 0.455), 'chassis grime', skip='Z', share=0.45, seed=0.11)
+
+        # Twin longitudinal steel frame rails (C-channel girders) + 6 cross-members.
+        for s in (-1, 1):
+            x0, x1 = sorted((s * 0.40, s * 0.52))
+            kit.box((x0, 0.34, 0.335), (x1, 6.72, 0.448), 'chassis grime', skip='Z', share=0.22, seed=0.17 + s * 0.03)
+            # Lower flange lip along each main girder for crisp structural catch-lights when flipped.
+            fx0, fx1 = sorted((s * 0.38, s * 0.54))
+            kit.box((fx0, 0.34, 0.325), (fx1, 6.72, 0.342), 'gun metal', skip='Z', share=0.14, seed=0.21 + s * 0.02)
+        for i, y in enumerate((0.52, 1.98, 3.12, 4.24, 5.26, 6.50)):
+            kit.box((-0.41, y - 0.048, 0.355), (0.41, y + 0.048, 0.445), 'chassis grime', skip='Z', share=0.12, seed=0.25 + i * 0.04)
+
+        # Three axles spanning inside the wheels (y = 0.90, 1.50, 5.70) + twin rear differential housings.
+        for i, y in enumerate((0.90, 1.50, 5.70)):
+            kit.tube([(-0.84, y, 0.365), (0.84, y, 0.365)], 0.050, 'gun metal', sides=6, caps=False, share=0.14, seed=0.31 + i * 0.05)
+        for i, y in enumerate((0.90, 1.50)):
+            kit.lathe([(0.0, -0.13), (0.115, -0.10), (0.150, 0.0), (0.115, 0.10), (0.0, 0.13)], (0.0, y, 0.355), 'cast iron', sides=8, axis=(0, 1, 0), share=0.18, seed=0.41 + i * 0.04)
+
+        # Central driveshaft from cab gearbox through center carrier bearing to both rear differentials.
+        kit.tube([(0.0, 0.92, 0.365), (0.0, 1.50, 0.365), (0.0, 3.40, 0.375), (0.0, 5.18, 0.365)], 0.040, 'steel', sides=6, caps=False, share=0.14, seed=0.47)
+        kit.box((-0.11, 3.33, 0.325), (0.11, 3.47, 0.442), 'cast iron', skip='Z', share=0.08, seed=0.49)
+
+        # Transmission & engine oil sump tucked beneath the cab.
+        kit.box((-0.24, 5.10, 0.310), (0.24, 6.26, 0.444), 'cast iron', skip='Z', share=0.22, seed=0.52)
+        for i, y in enumerate((5.32, 5.68, 6.04)):
+            kit.box((-0.26, y - 0.022, 0.300), (0.26, y + 0.022, 0.322), 'gun metal', skip='Z', share=0.06, seed=0.55 + i * 0.02)
+
+        # Exhaust pipe + cylindrical silencer/muffler on the right bay.
+        kit.lathe([(0.0, -0.62), (0.108, -0.58), (0.112, 0.58), (0.0, 0.62)], (0.68, 3.18, 0.345), 'chassis exhaust', sides=8, axis=(0, 1, 0), share=0.22, seed=0.59)
+        kit.tube([(0.24, 5.55, 0.35), (0.58, 4.95, 0.35), (0.68, 3.78, 0.345)], 0.036, 'chassis exhaust', sides=6, caps=False, share=0.14, seed=0.61)
+        kit.tube([(0.68, 2.58, 0.345), (0.64, 1.90, 0.365), (0.60, 0.56, 0.365)], 0.034, 'chassis exhaust', sides=6, caps=False, share=0.14, seed=0.63)
+
+        # Left diesel fuel tank + steel mounting straps; right high-voltage battery pack + brake air canisters.
+        kit.box((-0.87, 2.34, 0.305), (-0.54, 3.92, 0.442), 'gun plate', skip='Z', share=0.26, seed=0.67)
+        for i, y in enumerate((2.64, 3.62)):
+            kit.box((-0.885, y - 0.026, 0.296), (-0.525, y + 0.026, 0.444), 'steel', skip='Z', share=0.07, seed=0.69 + i * 0.02)
+        kit.box((0.54, 4.18, 0.315), (0.86, 5.06, 0.442), 'gun plate', skip='Z', share=0.20, seed=0.73)
+        for i, y in enumerate((4.38, 4.86)):
+            kit.box((0.53, y - 0.022, 0.306), (0.87, y + 0.022, 0.444), 'steel', skip='Z', share=0.06, seed=0.75 + i * 0.02)
+        for i, x in enumerate((-0.76, -0.60)):
+            kit.lathe([(0.0, -0.34), (0.062, -0.31), (0.062, 0.31), (0.0, 0.34)], (x, 4.62, 0.355), 'chassis grime', sides=6, axis=(0, 1, 0), share=0.10, seed=0.78 + i * 0.02)
+
+        # Routed brake & hydraulic lines tucked along the inner frame rails.
+        kit.tube([(-0.34, 5.15, 0.405), (-0.34, 3.15, 0.405), (-0.34, 1.55, 0.405), (-0.64, 1.50, 0.39)], 0.017, 'steel', sides=5, caps=False, share=0.08, seed=0.81)
+        kit.tube([(0.34, 5.15, 0.405), (0.34, 2.15, 0.405), (0.34, 0.96, 0.405), (0.62, 0.90, 0.39)], 0.017, 'chassis exhaust', sides=5, caps=False, share=0.08, seed=0.83)
+        kit.tube([(-0.22, 5.20, 0.415), (-0.22, 2.65, 0.415), (-0.54, 2.65, 0.38)], 0.016, 'gun metal', sides=5, caps=False, share=0.06, seed=0.85)
+
+        # Two very dim red contour strip lights along the outer underbody sills (red = danger, recessed out of upright view).
+        for s in (-1, 1):
+            kit.tube([(s * 0.89, 0.56, 0.428), (s * 0.89, 5.04, 0.428)], 0.015, 'neon', sides=4, caps=False, glow=('danger', 0.45), share=0.06, seed=0.91 + s * 0.02)
+    finally:
+        kit.rng.bit_generator.state = rng_state
+
+
+def chassis_grime(p, n, seed):
+    """Dark road-beaten undercarriage steel with oil streaks, scraped edges and dried mud splatter."""
+    base = metal('#272936', -0.06)(p, n, seed)
+    streak = smoothstep(0.56, 0.82, noise(p * np.array([2.4, 0.55, 2.0]), 6.5, 4))
+    mud = smoothstep(0.62, 0.84, noise(p, 11.5, 7)) * (0.45 + 0.55 * smoothstep(0.35, 0.88, np.abs(p[:, 0])))
+    scuff = smoothstep(0.76, 0.88, noise(p * np.array([1.5, 3.2, 2.0]), 18.0, 9))
+    out = blend(base, rgb('#15131c'), 0.46 * streak)
+    out = blend(out, rgb('#5c4a38'), 0.52 * mud)
+    return blend(out, rgb('#666c7e'), 0.32 * scuff)
+
+
+def chassis_exhaust(p, n, seed):
+    """Heat-blued weathered exhaust steel with soot darkening and road-grit speckles."""
+    base = metal('#58545c', -0.08)(p, n, seed)
+    heat = smoothstep(0.42, 0.78, noise(p * np.array([1.0, 0.8, 1.0]), 4.5, 5))
+    soot = smoothstep(0.64, 0.86, noise(p, 14.0, 8))
+    out = blend(base, rgb('#7a5948'), 0.38 * heat)
+    return blend(out, rgb('#201c22'), 0.45 * soot)
+
+
+def cart_underwood(p, n, seed):
+    """Weathered dark timber underside planks with cross-grain seams, oil patina and street-mud splash."""
+    base = wood('#6d4428')(p, n, seed)
+    plank = np.abs((p[:, 0] / 0.24) % 1 - 0.5) * 2
+    seam_ = smoothstep(0.90, 0.98, plank)
+    mud = smoothstep(0.58, 0.82, noise(p, 10.0, 6)) * (0.4 + 0.6 * smoothstep(0.3, 0.85, np.abs(p[:, 0])))
+    oil = smoothstep(0.62, 0.84, noise(p * np.array([1.2, 1.2, 1.0]), 5.5, 3))
+    out = blend(base, rgb('#493b2d'), 0.48 * mud)
+    out = blend(out, rgb('#261a14'), 0.38 * oil)
+    return out * (1.0 - 0.50 * seam_)[:, None]
+
+
+def cart_chassis(kit):
+    """Wooden beams, forged iron corner brackets, wheel axle, gas canister and lines beneath the hand cart."""
+    rng_state = kit.rng.bit_generator.state
+    try:
+        # Recessed mud-stained timber belly sheet beneath the main box (z = 0.248..0.262).
+        kit.box((-0.88, 0.18, 0.248), (0.88, 2.12, 0.262), 'cart underwood', skip='Z', share=0.40, seed=0.13)
+
+        # Twin longitudinal timber beams + 4 transverse wooden cross-beams.
+        for s in (-1, 1):
+            x0, x1 = sorted((s * 0.51, s * 0.63))
+            kit.box((x0, 0.22, 0.186), (x1, 2.08, 0.254), 'cart underwood', skip='Z', share=0.20, seed=0.19 + s * 0.03)
+        for i, y in enumerate((0.32, 0.86, 1.44, 1.98)):
+            kit.box((-0.84, y - 0.045, 0.196), (0.84, y + 0.045, 0.252), 'cart underwood', skip='Z', share=0.14, seed=0.27 + i * 0.04)
+
+        # Diagonal wooden bracing struts under the center bay.
+        kit.tube([(-0.54, 0.36, 0.224), (0.54, 1.40, 0.224)], 0.030, 'cart underwood', sides=4, caps=False, share=0.10, seed=0.36)
+        kit.tube([(0.54, 0.36, 0.224), (-0.54, 1.40, 0.224)], 0.030, 'cart underwood', sides=4, caps=False, share=0.10, seed=0.38)
+
+        # Main forged-iron wheel axle + axle saddle clamps.
+        kit.tube([(-0.96, 1.15, 0.215), (0.96, 1.15, 0.215)], 0.036, 'cast iron', sides=6, caps=False, share=0.14, seed=0.42)
+        for s in (-1, 1):
+            kit.box((s * 0.57 - 0.075, 1.07, 0.182), (s * 0.57 + 0.075, 1.23, 0.250), 'cast iron', skip='Z', share=0.10, seed=0.46 + s * 0.02)
+
+        # Forged iron corner & beam gusset brackets with bolt bosses.
+        for i, (sx, y) in enumerate(((-1, 0.32), (1, 0.32), (-1, 0.86), (1, 0.86), (-1, 1.44), (1, 1.44), (-1, 1.98), (1, 1.98))):
+            cx = sx * 0.57
+            kit.box((cx - 0.085, y - 0.062, 0.180), (cx + 0.085, y + 0.062, 0.200), 'cast iron', skip='Z', share=0.06, seed=0.51 + i * 0.02)
+            kit.box((cx - 0.022, y - 0.022, 0.172), (cx + 0.022, y + 0.022, 0.184), 'steel', skip='Z', share=0.03, seed=0.61 + i * 0.02)
+
+        # Under-furnace cast-iron drip/ash pan + horizontal gas/reactor canister with steel straps + fuel/power lines.
+        kit.box((-0.44, 0.38, 0.188), (0.44, 0.80, 0.246), 'chassis grime', skip='Z', share=0.18, seed=0.72)
+        kit.lathe([(0.0, -0.28), (0.072, -0.25), (0.074, 0.25), (0.0, 0.28)], (0.06, 1.69, 0.200), 'gun plate', sides=8, axis=(1, 0, 0), share=0.18, seed=0.76)
+        for i, x in enumerate((-0.08, 0.20)):
+            kit.box((x - 0.020, 1.60, 0.180), (x + 0.020, 1.78, 0.248), 'steel', skip='Z', share=0.05, seed=0.79 + i * 0.02)
+        kit.tube([(-0.22, 1.69, 0.215), (-0.36, 1.44, 0.225), (-0.32, 0.78, 0.220)], 0.015, 'chassis exhaust', sides=5, caps=False, share=0.07, seed=0.84)
+        kit.tube([(0.34, 1.69, 0.215), (0.40, 1.25, 0.225), (0.28, 0.78, 0.220)], 0.014, 'steel', sides=5, caps=False, share=0.07, seed=0.87)
+    finally:
+        kit.rng.bit_generator.state = rng_state
 
 
 def octo_skin(p, n, seed):
@@ -796,6 +1036,8 @@ def chili_oil(p, n, seed):
 MATERIALS.update({
     'octo skin': (octo_skin, 0.14, 0.04), 'cart timber': (cart_timber, 0.44, 0),
     'cast iron': (cast_iron, 0.28, 0.82), 'griddle coals': (griddle_coals, 0.65, 0.05),
+    'chassis grime': (chassis_grime, 0.54, 0.45), 'chassis exhaust': (chassis_exhaust, 0.36, 0.72),
+    'cart underwood': (cart_underwood, 0.58, 0),
     'wasp chitin': (wasp_chitin, 0.16, 0.22), 'wasp band': (wasp_band, 0.14, 0.28),
     'wasp wing': (wasp_wing, 0.10, 0.12),
     'steamer bamboo': (steamer_bamboo, 0.46, 0), 'steamer hoop': (steamer_hoop, 0.48, 0),
@@ -889,6 +1131,7 @@ def cart(kit):
         kit.tube([(x, y, z) for y, z in line], 0.022, 'neon', 5, glow=('danger', 2.0), share=0.15)
     kit.tube([(-1.10, 1.1, 3.03), (1.10, 1.1, 3.03)], 0.043, 'chrome', 8, share=0.3)
     kit.box((-0.80, -0.06, 0.18), (0.80, 0.16, 0.33), 'cast iron', bevel=0.04, share=0.8)
+    cart_chassis(kit)
 
 
 def tentacle(kit):
@@ -2351,6 +2594,93 @@ NAMES = [
     finish,
 ]
 # What stands in the street: its name in the game, who builds it, whose light falls on its dark sides, and how much of the picture it deserves.
+MATERIALS.update({
+    'berry': (plain('#ff5ad8', 0.05, 0.02), 0.2, 0.14),
+    'raspberry': (plain('#b11970', 0.06, 0.02), 0.34, 0),
+    'vanilla': (plain('#fff3df', 0.05, 0.04), 0.46, 0),
+    'custard': (plain('#ffcc49', 0.10, 0.04), 0.48, 0),
+    'crust': (plain('#ef8122', 0.12, 0.04), 0.39, 0),
+})
+
+
+def stamp_paw(kit, x, depth, z, radius, mat, **rest):
+    """Press the same five pads into both faces, with the toes fanning out."""
+    for side in (-1, 1):
+        for dx, dz, w, h in [(0, -0.33, 0.66, 0.47), (-0.73, 0.17, 0.22, 0.30), (0.73, 0.17, 0.22, 0.30), (-0.27, 0.55, 0.23, 0.32), (0.27, 0.55, 0.23, 0.32)]:
+            points = []
+            for a in np.arange(9) * math.tau / 9:
+                rise = h * math.sin(a)
+                points.append((x + radius * (dx + w * math.cos(a) + dx * rise * 0.38), side * depth, z + radius * (dz + rise)))
+            kit.add(points, [tuple(range(9))[::-side]], mat, share=0.22, **rest)
+
+
+def power_magnet(kit):
+    arc = [(0.365 * math.sin(a), 0, -0.065 - 0.365 * math.cos(a)) for a in np.linspace(-math.pi / 2, math.pi / 2, 17)]
+    path = [(-0.365, 0, 0.31), *arc, (0.365, 0, 0.31)]
+    kit.tube(path, 0.178, 'berry', 12, glow=('sign', 0.49))
+    for side in (-1, 1):
+        kit.tube([(x, side * 0.17, z) for x, _, z in path], 0.026, 'neon', 5, glow=('sign', 1.85), share=0.12)
+        x = side * 0.365
+        kit.lathe([(0.16, -0.19), (0.211, -0.15), (0.225, 0), (0.211, 0.15), (0.16, 0.19)], (x, 0, 0.35), 'vanilla', 16, axis=TOWARD)
+        for face in (-1, 1):
+            kit.lathe([(0.167, 0.188), (0.16, 0.196), (0, 0.196)], (x, 0, 0.35), 'vanilla', 16, axis=(0, face, 0))
+        stamp_paw(kit, x, 0.198, 0.35, 0.174, 'raspberry')
+
+
+def power_shield(kit):
+    kit.lathe([(0.49, -0.125), (0.56, -0.11), (0.578, 0), (0.56, 0.11), (0.49, 0.125)], (0, 0, 0), 'bamboo hoop', 32, axis=TOWARD)
+    kit.lathe([(0.57, -0.034), (0.595, 0), (0.57, 0.034)], (0, 0, 0), 'neon', 32, axis=TOWARD, glow=('sign', 1.3))
+    for s in (-1, 1):
+        axis = (0, s, 0)
+        kit.lathe([(0.50, 0.12), (0.34, 0.149), (0, 0.15)], (0, 0, 0), 'bamboo weave', 32, axis=axis)
+        kit.lathe([(0.555, 0.114), (0.53, 0.147), (0.486, 0.131)], (0, 0, 0), 'neon', 32, axis=axis, glow=('sign', 1.65))
+        kit.lathe([(0.365, 0.146), (0.345, 0.162), (0, 0.162)], (0, 0, 0), 'ink', 24, axis=axis)
+        for a in np.arange(8) * math.pi / 4:
+            kit.ball((0.424 * math.cos(a), s * 0.14, 0.424 * math.sin(a)), 0.033, 'bamboo tie', 6)
+    stamp_paw(kit, 0, 0.164, 0, 0.315, 'vanilla', glow=('sign', 1.1))
+
+
+def power_double(kit):
+    for z, r in ((-0.245, 0.53), (0.238, 0.41)):
+        blob(kit, (0, 0, z), r, 0.293, 0.30, 'custard', 16, glow=('sign', 0.26))
+        for i in range(7):
+            a = i * math.tau / 7
+            kit.tube([(r * t * math.cos(a), 0.29 * t * math.sin(a), z + h) for t, h in ((0.68, 0.21), (0.36, 0.285), (0.06, 0.31))], [0.03, 0.046, 0.024], 'vanilla', 5)
+    for s in (-1, 1):
+        for x in (-0.14, 0.14):
+            blob(kit, (x, s * 0.243, 0.33), 0.035, 0.05, 0.061, 'ink', 8)
+        kit.box((-0.486, s * 0.30 - 0.063, -0.368), (0.486, s * 0.30 + 0.063, 0.187), 'bamboo tie', bevel=0.055)
+        for x in (-0.495, 0.495):
+            kit.ball((x, s * 0.29, -0.11), 0.115, 'vanilla', 8)
+        # The plaque turns with the buns. Build the strokes in reading order on either side.
+        for stroke in [[(-0.36, 0.04), (-0.10, -0.22)], [(-0.36, -0.22), (-0.10, 0.04)],
+                       [(0.055, 0.048), (0.11, 0.095), (0.31, 0.095), (0.358, 0.05), (0.358, -0.044),
+                        (0.068, -0.17), (0.068, -0.26), (0.40, -0.26)]]:
+            kit.tube([(-s * x, s * 0.381, z) for x, z in stroke], 0.055, 'vanilla', 8, glow=('sign', 1.48), share=0.45)
+
+
+def sky_star(kit):
+    # Round the five tips and the valleys, then bevel the pastry on both faces.
+    tips = star(0.68)
+    rim = []
+    for i, (x, z) in enumerate(tips):
+        a, b = tips[i - 1], tips[(i + 1) % 10]
+        for t in (0, 0.5, 1):
+            u, v = 0.22 * (1 - t) ** 2, 0.22 * t ** 2
+            rim.append((x * (1 - u - v) + a[0] * u + b[0] * v, z * (1 - u - v) + a[1] * u + b[1] * v))
+    for s in (-1, 1):
+        for r, y, q, d, mat, light in [(1, 0, 0.94, 0.096, 'crust', 0.4), (0.94, 0.096, 0.79, 0.15, 'custard', 1.45), (0.79, 0.15, 0, 0.15, 'custard', 0.42)]:
+            n = len(rim)
+            points = [(x * scale, s * depth, z * scale) for scale, depth in ((r, y), (q, d)) for x, z in rim]
+            faces = []
+            for i in range(n):
+                j = (i + 1) % n
+                face = (i, j, j + n, i + n) if q else (i, j, n)
+                faces.append(face[::-s])
+            kit.add(points if q else points[:n + 1], faces, mat, glow=('sign', light))
+    stamp_paw(kit, 0, 0.153, 0, 0.261, 'bamboo tie')
+
+
 THINGS = [
     # Snacks and owls.
     ('box', snack_box, 'snack', 1.5),
@@ -2417,6 +2747,10 @@ THINGS = [
     ('rollerFace', roller_face, 'danger', 1.15),
     ('rollerBrow', roller_brow, 'danger', 0.8),
     ('looseNori', loose_nori, 'danger', 0.65),
+    ('powerMagnet', power_magnet, 'sign', 1),
+    ('powerShield', power_shield, 'sign', 1),
+    ('powerDouble', power_double, 'sign', 1),
+    ('skyStar', sky_star, 'sign', 1),
     # Over the street.
     ('lanterns', lantern_string, 'sign', 0.35),
     ('airship', airship, 'trim', 0.35),
@@ -2426,6 +2760,8 @@ THINGS = [
     ('gate', gate, 'sign', 0.35),
     *((f'name{i}', build, 'trim', 0.35) for i, build in enumerate(NAMES)),
 ]
+# The bull truck on the title.
+CHASER = [('chaser', chaser, 'danger'), ('chaserJaw', chaser_jaw, 'danger')]
 # Where the owls wait for their snacks, the hat and the sign of each. All share the height of the counter, the size of the window, the light round it and the green paw.
 STALLS = [
     ('window', window, night_cap, moon_sign), ('noodles', stand_noodles, chef_hat, noodle_sign), ('nest', stand_nest, sprout, log_sign), ('tea', stand_tea, big_bow, jelly_sign),
@@ -2553,11 +2889,13 @@ def asphalt():
 
 
 if __name__ == '__main__':
-    wanted = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['things', 'stalls', 'road']
+    wanted = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['things', 'stalls', 'chaser', 'road']
     if 'road' in wanted:
         asphalt()
     if 'things' in wanted:
         sheet('props', [thing[:3] for thing in THINGS], {name: size for name, _, _, size in THINGS})
+    if 'chaser' in wanted:
+        sheet('chaser', CHASER, {'chaser': 1.0, 'chaserJaw': 1.0})
     if 'stalls' in wanted:
         sheet('stalls', [*((name, stall, 'door') for name, stall, _, _ in STALLS), *((name + 'Hat', hat, 'door') for name, _, hat, _ in STALLS), *((name + 'Sign', sign, 'door') for name, _, _, sign in STALLS)],
             {name + end: size for name, *_ in STALLS for end, size in (('', 1.0), ('Hat', 1.2), ('Sign', 1.0))})

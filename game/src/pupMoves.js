@@ -1,5 +1,6 @@
 // How Wonton moves: clips from Blender are layered, his body follows on springs, ears and tail fly.
 import { cross, dot, evened, plus, turnAbout, turnBetween, turnTimes, turned, unit, writeRows } from './gl.js';
+import { GRAB_SECONDS } from './dodgeThrowSmash.js';
 
 const TRICKS = ['grab', 'shuffle', 'spin'];
 /** For fun. */
@@ -377,10 +378,12 @@ export function createPupMoves(skeleton, moves) {
 			) * slam.power;
 			const lifted = ease(air.hang);
 			const dive = ease(air.dive);
-			const tug = bell(air.t, 0, 0.06, 0.15, 0.36) * lifted;
-			const swingX = Math.sin(air.t * 3.1) * 0.10 * lifted;
-			const swingY = Math.cos(air.t * 2.2) * 0.06 * lifted;
-			const airPose = { lifted, dive, compress, t: air.t };
+			// He hangs from his bag like a pendulum: hauled up, his legs trail behind and swing back twice; in a turn they come last.
+			const hauled = Math.max(0, air.t - GRAB_SECONDS);
+			const tug = bell(hauled, 0, 0.06, 0.15, 0.36) * lifted;
+			const swingX = (Math.sin(air.t * 2.3) * 0.07 - bank.at[0] * 0.9) * lifted;
+			const swingY = (Math.sin(air.t * 1.9) * 0.05 + 0.62 * Math.exp(-hauled * 1.9) * Math.sin(hauled * 5.6)) * lifted;
+			const airPose = { lifted, dive, compress, t: air.t, hauled };
 
 			rested = body.clear && !aloft && slamU >= 1 && !layers.length && !next ? rested + dt : 0;
 			if (rested > 0.3) play(PLAY[fun++ % PLAY.length], { enter: 0.12, leave: 0.16 });
@@ -476,8 +479,8 @@ export function createPupMoves(skeleton, moves) {
 			if (lifted > 0.001 || dive > 0.001 || Math.abs(compress) > 0.001) {
 				const boardIdx = named.board;
 				const boardShift = [
-					swingX * 0.24,
-					-0.06 * dive,
+					swingX * 0.55,
+					-0.06 * dive - 0.62 * swingY,
 					-0.08 * lifted - 0.07 * tug + 0.15 * dive - 0.045 * Math.max(0, compress),
 				];
 				const boardTilt = turnTimes(
@@ -514,7 +517,7 @@ export function createPupMoves(skeleton, moves) {
 				if (i === named.hips) {
 					world.x[i] = plus(world.x[i], sway.at);
 					if (lifted > 0.001 || dive > 0.001 || Math.abs(compress) > 0.001) {
-						const hipDrop = [swingX * 0.16, -0.02 * dive, -0.07 * tug - 0.02 * lifted - 0.09 * dive - 0.22 * compress];
+						const hipDrop = [swingX * 0.26, -0.02 * dive - 0.30 * swingY, -0.07 * tug - 0.02 * lifted - 0.09 * dive - 0.22 * compress];
 						world.x[i] = plus(world.x[i], turned(body.turn, hipDrop));
 					}
 				}
@@ -643,7 +646,7 @@ export function createPupMoves(skeleton, moves) {
 		const board = world.q[named.root], back = inverse(board);
 		const now = [...unit(turned(back, whole)), ...unit(turned(back, a)), arm.flex];
 		arm.hold ??= now;
-		const firm = riding * arm.holding;
+		const firm = 0.7 * riding * arm.holding; // the rest is what his body does to them: arms quite still would be a coat hanger's
 		const steer = layers.some((layer) => steering(layer.name)) ? 0 : 1;
 		arm.hold = arm.hold.map((v, i) => v + (now[i] - v) * Math.min(1, dt * HOLD * firm * steer));
 		const carve = bank.at[0] * sign;
@@ -689,10 +692,14 @@ export function createPupMoves(skeleton, moves) {
 			// Never both alike: the left one leads, the right one is behind and higher, and the wind lifts one after the other.
 			const wind = Math.sin(airPose.t * 11 - 0.5 * sign);
 			const tip = -0.20 * sign * Math.sin(airPose.t * 3.1) + 0.02 * wind;
-			const aim = turned(world.q[named.root], unit([sign * 0.86, 0.12 - 0.14 * sign, -0.20 + 0.06 * sign + tip]));
+			// Before that he holds on to his straps, and is hauled up faster than his arms can follow.
+			const after = (t, from, long) => ease(clamp((t - from) / long, 0, 1));
+			const hold = 1 - after(airPose.t, 0.18, 0.16), drag = after(airPose.t, 0.18, 0.16) * (1 - after(airPose.hauled, 0.22, 0.42));
+			const mix = (glide, held, dragged) => glide + (held - glide) * hold + (dragged - glide) * drag;
+			const aim = turned(world.q[named.root], unit([sign * mix(0.86, 0.50, 0.46), mix(0.12 - 0.14 * sign, 0.52, -0.16), mix(-0.20 + 0.06 * sign + tip, -0.40, -0.88)]));
 			const span = Math.hypot(...whole) || aLen + bLen;
 			whole = plus(whole, plus(aim.map((v) => v * span), whole, -1), airPose.lifted);
-			goalFlex += (1.00 + 0.07 * sign + 0.03 * wind - goalFlex) * airPose.lifted;
+			goalFlex += (mix(1.00 + 0.07 * sign + 0.03 * wind, 1.85, 0.72) - goalFlex) * airPose.lifted;
 			poleGuide = turned(world.q[named.root], [sign * 0.10, -0.80, -0.35]);
 			poleMix = 0.7 * airPose.lifted;
 		} else if (airPose.compress > 0.05) {

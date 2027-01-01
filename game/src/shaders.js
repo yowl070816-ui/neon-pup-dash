@@ -3,17 +3,21 @@
 /** Every value a shader may be handed. */
 export const UNIFORMS = `
 uniform mat4 uView, uShadowView, uUnview;
-uniform vec2 uBend, uTexel, uPixel, uCenter;
-uniform vec4 uKeep;
-uniform float uMirror, uFogDepth, uIsShop, uGlow, uPupX, uReach, uShells, uFurry, uStrands, uFlash, uRound, uDistance, uTime, uSprint, uMoonSize, uFirst, uShare, uRush, uBright, uAspect, uCalm, uDusk, uAloft;
-uniform vec3 uEye, uHaze, uAmbient, uSky, uKey, uKeyFrom, uSignA, uSignB, uSlots[9], uWind, uRim, uWarm, uLine, uEdgeA, uEdgeB, uMoon, uTop, uMiddle, uLow, uTint;
-uniform sampler2D uStreet, uColor, uBaked, uSkin, uSurface, uRelief, uPool, uRoadColor, uRoadRelief, uReflection, uPicture, uBloom;
+uniform vec2 uBend, uTexel, uPixel, uCenter, uHis, uWave;
+uniform vec4 uBack, uKeep, uMove, uLamp, uSplash[4], uDent[12];
+uniform float uDented, uMirror, uFogDepth, uIsShop, uGlow, uPupX, uReach, uShells, uFurry, uStrands, uFlash, uRound, uDistance, uTime, uSprint, uMoonSize, uFirst, uShare, uRush, uBright, uAspect, uCalm, uDusk, uAloft, uFar, uLit;
+uniform vec3 uEye, uHaze, uAmbient, uSky, uKey, uKeyFrom, uSignA, uSignB, uSlots[9], uWind, uRim, uWarm, uLine, uEdgeA, uEdgeB, uMoon, uTop, uMiddle, uLow, uTint, uFire;
+uniform sampler2D uStreet, uColor, uBaked, uSkin, uSurface, uRelief, uPool, uRoadColor, uRoadRelief, uReflection, uPicture, uBloom, uGas, uFlame, uDepth, uAir, uWater;
 uniform sampler2DShadow uShadow;
 uniform vec4 uBones[132];
 /** From one at "end" up to nothing at "start", for a start above the end: smoothstep may not be asked for that. */
 float fadeBetween(float start, float end, float x) { return 1.0 - smoothstep(end, start, x); }
 /** Lights down on the town, so that he and what is after him stand out. Bright signs give way more than dark walls: the detail stays. */
-vec3 dusk(vec3 c) { return c * (1.0 - uDusk) / (1.0 + uDusk * 0.45 * max(c.r, max(c.g, c.b))); }
+vec3 dusk(vec3 c) {
+	// While he rides, more light falls on the town: dark walls gain most and bright signs little. Every shop keeps its own colours.
+	c = mix(c, c * 1.7 / (1.0 + 0.9 * max(c.r, max(c.g, c.b))) + mix(uMiddle, uAmbient, 0.5) * 0.10, uLit);
+	return c * (1.0 - uDusk) / (1.0 + uDusk * 0.45 * max(c.r, max(c.g, c.b)));
+}
 `;
 
 /** The road bends away with distance, and can be mirrored in the wet. */
@@ -33,8 +37,18 @@ const LIGHT = `
 vec3 streetLight(vec2 at, float blur) {
 	return textureLod(uStreet, vec2(at.x / 13.0 + 0.5, (at.y + 10.0) / 140.0), blur).rgb;
 }
-/** While he rides, the town steps back: darker and paler. */
-vec3 calm(vec3 c) { return mix(c, mix(vec3(dot(c, vec3(0.3, 0.5, 0.2))), c, 1.15) * 0.74, uCalm); }
+/** The turbo flame lights what it passes. uLamp: where it burns, and how strongly. */
+const vec3 LAMP = vec3(0.10, 0.42, 1.0);
+vec3 lampLight(vec3 at, vec3 n) {
+	vec3 to = uLamp.xyz - at;
+	float square = dot(to, to);
+	return LAMP * uLamp.w * max(dot(n, to) / sqrt(square + 0.01) * 0.75 + 0.25, 0.0) / (0.7 + square);
+}
+/** While he rides, the town steps back: darker, but still neon. */
+vec3 calm(vec3 c) {
+	vec3 g = vec3(dot(c, vec3(0.3, 0.5, 0.2)));
+	return mix(c, mix(g, c, 1.12) * 0.62, uCalm);
+}
 vec3 fogged(vec3 color, vec3 at, float keep) {
 	vec3 toPoint = at - uEye;
 	float dist = length(toPoint.xy);
@@ -45,7 +59,7 @@ vec3 fogged(vec3 color, vec3 at, float keep) {
 	// Mist hugs the wet street and thins overhead so tall towers separate cleanly against the night sky.
 	float lowBand = 1.0 - smoothstep(1.5, 20.0, h);
 	float density = uFogDepth * (0.64 + 0.52 * lowBand);
-	float fog = (1.0 - exp(-pow(far * density, 1.32))) * nearClear;
+	float fog = (1.0 - exp(-pow(max(far * density, 0.0), 1.32))) * nearClear;
 	// Blend from deep district horizon haze into cooler upper air without lifting mid-ground shadows to grey.
 	vec3 air = mix(uHaze * 0.92, mix(uMiddle, uHaze, 0.42), smoothstep(2.0, 26.0, h));
 	// Gentle lunar forward-scatter brightens far mist when looking toward the moon.
@@ -223,12 +237,31 @@ vec3 blown(vec3 p) {
 	return p;
 }
 in vec4 row0; in vec4 row1; in vec4 row2; in vec4 tintA; in vec4 tintB;
+/** What was thrown at a shop front presses it flat: an awning folds down along the wall, as long as it was. A dent without length is where a lamp post stood. */
+vec3 pressed(vec3 at) {
+	for (int i = 0; i < 12; i++) {
+		if (float(i) >= uDented) break;
+		vec4 dent = uDent[i];
+		if (at.x * dent.x < 0.0) continue;
+		if (dent.y == dent.z) {
+			if (part.x == 13.0 && abs(at.y - dent.y) < 1.0) at = vec3(sign(dent.x) * 4.15, dent.y, 0.1);
+			continue;
+		}
+		float out_ = 6.2 - abs(at.x), kept = (6.2 - abs(dent.x)) * (0.55 + 0.45 * fract(sin(dot(floor(at.yz * 9.0), vec2(12.99, 78.23))) * 437.58));
+		if (part.x == 13.0 || at.y < dent.y || at.y > dent.z || at.z > dent.w || out_ < kept) continue;
+		if (at.z > 1.9) at.z -= 0.9 * sqrt(max(out_ * out_ - kept * kept, 0.0));
+		else at.z = mix(0.15, at.z, 0.7);
+		at.x = sign(at.x) * (6.2 - kept);
+	}
+	return at;
+}
 out vec3 vAt; out vec3 vNormal; out vec2 vUv; flat out vec4 vLook; flat out vec4 vTintA; flat out vec4 vTintB;
 void main() {
 	vec4 p = vec4(blown(position), 1.0);
 	vPart = part; vOnPart = part.yz / 255.0;
 	vHouse = fract(sin(floor((row1.w + uDistance) / 10.0 + 0.5) * 12.99 + sign(row0.w) * 4.1) * 437.58);
 	vAt = vec3(dot(row0, p), dot(row1, p), dot(row2, p));
+	if (uIsShop > 0.5) vAt = pressed(vAt);
 	vec3 n = vec3(part.x == 7.0 ? spun(normal.xy) : normal.xy, normal.z);
 	vNormal = vec3(dot(row0.xyz, n), dot(row1.xyz, n), dot(row2.xyz, n));
 	vUv = uv; vLook = look; vTintA = tintA; vTintB = tintB;
@@ -271,12 +304,13 @@ void shadeShopSurface(vec3 at, vec3 toEye, float power, float metal, vec3 baked,
 		albedo *= 1.0 - damp * 0.22 * (1.0 - metal);
 		rough = mix(rough, min(rough, 0.18), clamp(damp * 0.78 + runoff * 0.30, 0.0, 0.88));
 	}
-	// Warm interior bounce lights shelves and counters while staying dimmer than road hazards and snack boxes.
+	// Warm interior bounce stays subordinate to road hazards, snack boxes, and owl stalls during gameplay.
 	float groundLift = fadeBetween(4.8, 0.5, at.z);
+	float quiet = mix(1.0, 0.56, uCalm);
 	vec3 bounce = groundLift > 0.01 ? streetLight(at.xy, 2.5) : vec3(0.0);
-	light = baked.r * tintA * 1.15 + baked.g * tintB * 1.15 + baked.b * uSlots[3] * 2.25;
-	light += uSlots[3] * smoothstep(0.02, 0.22, baked.b) * 0.15 + bounce * (0.36 * groundLift);
-	light += uAmbient * (mix(0.56, 0.68, groundLift) + 0.44 * n.z) + uSky * 0.35 * max(n.z, 0.0);
+	light = (baked.r * tintA * 1.15 + baked.g * tintB * 1.15 + baked.b * uSlots[3] * 1.75) * quiet;
+	light += uSlots[3] * smoothstep(0.02, 0.22, baked.b) * 0.09 * quiet + bounce * (0.26 * groundLift * quiet);
+	light += uAmbient * (mix(0.46, 0.56, groundLift) + 0.36 * n.z) + uSky * 0.26 * max(n.z, 0.0);
 	float fShop = clamp(dot(n, toEye), 0.0, 1.0);
 	// Elongated vertical neon reflections on rain-damp walls, glazed tiles and glass using a cheap rational lobe.
 	if (power <= 0.0 && vert > 0.1 && mainPass > 0.5) {
@@ -321,7 +355,7 @@ void main() {
 	int slot = int(vLook.x + 0.5);
 	vec3 slotColor = slot == 1 ? vTintA.rgb : slot == 2 || rush ? vTintB.rgb : uSlots[slot];
 	// Coloured glass in the shops' signs, so that they stay coloured where they are brightest.
-	if (uIsShop > 0.5 && slot < 3) slotColor = max(mix(vec3(dot(slotColor, vec3(0.3, 0.5, 0.2))), slotColor, 1.45), 0.0);
+	if (uIsShop > 0.5 && slot < 3) slotColor = max(mix(vec3(dot(slotColor, vec3(0.3, 0.5, 0.2))), slotColor, mix(1.30, 1.40, uCalm)), 0.0);
 	float power = vLook.y / 32.0;
 	float phase = vPart.w / 255.0;
 	if (vPart.x == 3.0) {
@@ -366,25 +400,35 @@ void main() {
 		// Return a little sky fill to unlit paint, without raising emissive edges.
 		light = light * held + uAmbient * 0.12 * fadeBetween(0.6, 0.08, dot(light, vec3(0.333)));
 	}
+	light += lampLight(vAt, n);
 	float gloss = 1.0 - min(1.0, sqrt(rough * rough + spread));
 	if (keep < 0.99 && keep < 0.01 + fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))))) discard;
 	float facing = clamp(dot(n, toEye), 0.0, 1.0);
 	vec3 lit = albedo * light * (1.0 - 0.6 * metal);
-	float edge = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+	float edge = 0.04 + 0.96 * pow(max(1.0 - facing, 0.0), 5.0);
 	vec3 shine = around(reflect(-toEye, n)) * mix(vec3(edge), albedo, metal);
 	lit += shine * gloss * gloss * (uIsShop > 0.5 ? 0.68 : 0.9) + shopSpec;
+	bool isDanger = uIsShop < 0.5 && (slot == 5 || slot == 8 || vTintA.r > max(vTintA.g, vTintA.b) * 1.45);
+	bool isDoor = uIsShop < 0.5 && !isDanger && (slot == 7 || vTintA.g > max(vTintA.r, vTintA.b) * 1.35);
 	if (power > 0.0) {
 		bool tube = rough > 0.25 && rough < 0.32 && dot(albedo, vec3(1)) > 2.6;
 		float hot = slot == 5 || slot == 8 ? 0.10 : uIsShop > 0.5 ? 0.26 : 0.42;
 		vec3 core = mix(slotColor, vec3(dot(slotColor, vec3(0.34))) + 0.45, tube ? smoothstep(0.45, 1.0, facing) * hot : 0.08);
-		float pop = uIsShop < 0.5 ? 1.0 + 0.20 * uSprint : 1.0;
+		float pop = uIsShop < 0.5 ? (1.0 + 0.20 * uSprint) * (slot == 5 || slot == 8 ? 1.12 : 1.0) : mix(1.0, 0.56, uCalm);
 		lit = albedo * core * power * (tube ? 2.3 : slot == 6 ? 1.1 : 1.6) * uGlow * vTintA.a * pop + lit * 0.2;
 	}
-	if (uIsShop < 0.5 && uSprint > 0.001 && (slot == 5 || slot == 6 || slot == 8)) {
-		lit += slotColor * pow(1.0 - facing, 2.5) * 0.42 * uSprint;
+	// Clean directional grazing rim separates hazards and delivery stalls from the darker wet street.
+	if (uIsShop < 0.5 && power <= 0.0) {
+		float rimZone = pow(max(1.0 - facing, 0.0), 3.4) * smoothstep(-0.35, 0.55, n.z + 0.16);
+		vec3 rimHue = isDanger ? mix(vec3(1.0, 0.42, 0.34), uKey, 0.42) : isDoor ? mix(vec3(0.42, 1.0, 0.78), uKey, 0.38) : mix(uKey, uSky, 0.42);
+		float rimPower = (isDanger ? 0.68 : isDoor ? 0.46 : 0.32) * mix(0.22, 1.0, uCalm) * (0.45 + 0.55 * (1.0 - rough * 0.55));
+		lit += rimHue * rimZone * rimPower;
 	}
-	if (vPart.x == 5.0) lit = advert(vOnPart, fract(phase + floor(vHouse * 4.0) * 0.25 + vHouse * 0.05), vTintA.rgb, vTintB.rgb) * 3.4 * uGlow;
-	if (vPart.x == 9.0) lit = ticker(vOnPart, phase, vTintB.rgb, vTintA.rgb) * uGlow;
+	if (uIsShop < 0.5 && uSprint > 0.001 && (slot == 5 || slot == 6 || slot == 8)) {
+		lit += slotColor * pow(max(1.0 - facing, 0.0), 2.5) * 0.42 * uSprint;
+	}
+	if (vPart.x == 5.0) lit = advert(vOnPart, fract(phase + floor(vHouse * 4.0) * 0.25 + vHouse * 0.05), vTintA.rgb, vTintB.rgb) * mix(3.4, 1.55, uCalm) * uGlow;
+	if (vPart.x == 9.0) lit = ticker(vOnPart, phase, vTintB.rgb, vTintA.rgb) * mix(1.0, 0.62, uCalm) * uGlow;
 	if (uIsShop > 0.5) lit = calm(lit);
 	lit = fogged(lit, vAt, power > 0.0 ? 0.72 : 1.0);
 	if (uIsShop > 0.5) lit = dusk(lit);
@@ -397,7 +441,7 @@ in vec3 vAt; in vec3 vNormal; flat in vec4 vTintA; flat in vec4 vTintB; flat in 
 out vec4 color;
 void main() {
 	float facing = min(abs(dot(normalize(vNormal), normalize(uEye - vAt))), 1.0);
-	float edge = pow(1.0 - facing, 2.2);
+	float edge = pow(max(1.0 - facing, 0.0), 2.2);
 	// Band-limit scanlines analytically by screen-space phase derivative to prevent moire and shimmer at any distance or angle.
 	float phase = vAt.z * 58.0 - uTime * 5.0;
 	float fw = max(fwidth(phase), 1e-4);
@@ -447,6 +491,7 @@ void main() {
 	vec3 n = normalize(vNormal);
 	vec3 toEye = normalize(uEye - vAt);
 	float spread = normalSpread(n);
+	float play = smoothstep(0.3, 1.0, uCalm);
 	float cover = 1.0;
 	float hair = 1.0;
 	if (uFurry > 0.5) {
@@ -464,7 +509,7 @@ void main() {
 		float strand = fadeBetween(radius + width, radius - width, away) * fadeBetween(grown + 0.03, grown - 0.03, vHigh);
 		cover = mix(fadeBetween(0.86, 0.08, vHigh - 0.32 * tuft) * 0.82, strand, resolved);
 		if (cover < 0.02) discard;
-		hair = mix(0.62, 1.16, vHigh) * (1.0 + (hash(id + 3.0) - 0.5) * 0.30 * resolved);
+		hair = mix(mix(0.54, 0.62, play), mix(1.04, 1.14, play), vHigh) * (1.0 + (hash(id + 3.0) - 0.5) * mix(0.36, 0.30, play) * resolved);
 	}
 	vec3 skin = textureGrad(uSkin, vUv, dx * 0.88, dy * 0.88).rgb;
 	skin *= hair;
@@ -486,21 +531,24 @@ void main() {
 	vec3 left = streetLight(vec2(-4.6, vAt.y + n.y * 2.0), 3.0), right = streetLight(vec2(4.6, vAt.y + n.y * 2.0), 3.0);
 	float l = clamp(0.35 - n.x * 0.75, 0.0, 1.0), r = clamp(0.35 + n.x * 0.75, 0.0, 1.0);
 	vec3 light = (left * l * l + right * r * r) * 0.95 + here * clamp(0.45 - 0.55 * n.z, 0.0, 1.0) * 0.5;
-	light += uAmbient * (1.35 + 0.65 * n.z);
+	light += uAmbient * (1.35 + 0.65 * n.z) * mix(0.95, 1.0, play);
+	light += lampLight(vAt, n) * 0.35;
 	light *= mix(0.35, 1.0, ao);
-	float wrap = uFurry > 0.5 || vFur > 0.003 ? 0.35 : 0.12;
+	float wrap = uFurry > 0.5 || vFur > 0.003 ? mix(0.24, 0.35, play) : 0.12;
 	float key = max((dot(n, uKeyFrom) + wrap) / (1.0 + wrap), 0.0) * shadowAt(vAt + n * 0.03);
-	light += uKey * key * mix(0.55, 1.0, ao);
+	light += uKey * key * mix(0.55, 1.0, ao) * mix(0.95, 1.0, play);
 	vec3 lit = skin * light * (1.0 - 0.75 * metal);
 	float facing = clamp(dot(n, toEye), 0.0, 1.0);
 	vec3 edge = mix(vec3(0.04), skin, metal);
-	edge += (1.0 - edge) * pow(1.0 - facing, 5.0) * (1.0 - rough);
-	lit += around(reflect(-toEye, n)) * edge * (1.0 - rough) * 1.3 * mix(0.5, 1.0, ao);
+	edge += (1.0 - edge) * pow(max(1.0 - facing, 0.0), 5.0) * (1.0 - rough);
+	lit += around(reflect(-toEye, n)) * edge * (1.0 - rough) * mix(0.95, 1.25, play) * mix(0.5, 1.0, ao);
 	vec3 half_ = normalize(toEye + uKeyFrom);
 	float tight = exp2(10.0 * (1.0 - rough) + 1.0);
-	lit += uKey * pow(max(dot(n, half_), 0.0), tight) * (tight + 8.0) * 0.012 * (1.0 - rough * 0.7) * key;
-	float rim = pow(1.0 - facing, 3.0) * smoothstep(-0.4, 0.5, n.z + 0.2);
-	lit += (uRim * 0.55 + (left * r + right * l) * 0.25) * rim * (uFurry > 0.5 ? skin * 1.5 + 0.1 : skin * 0.8 + 0.12) * mix(0.4, 1.0, ao);
+	lit += uKey * pow(max(dot(n, half_), 0.0), tight) * (tight + 8.0) * 0.012 * (1.0 - rough * 0.7) * key * mix(0.72, 1.0, play);
+	// Crisp directional rim separates Wonton from the dark street without blooming into a halo.
+	float rim = pow(max(1.0 - facing, 0.0), 3.4) * smoothstep(-0.38, 0.52, n.z + 0.18);
+	lit += (uRim * mix(0.36, 0.48, play) + (left * r + right * l) * 0.22) * rim * (uFurry > 0.5 ? skin * 1.15 + 0.08 : skin * 0.72 + 0.10) * mix(0.4, 1.0, ao);
+	if (play < 0.5) lit = lit / (1.0 + 0.20 * max(lit - 0.76, vec3(0.0)));
 	lit += skin * glow * 2.6;
 	float flash = abs(uFlash);
 	if (flash > 0.001) {
@@ -533,7 +581,7 @@ void main() {
 		color = vec4(vTintA.rgb * fall * fall * vTintA.a, 1.0);
 	} else {
 		vec3 pool = texture(uPool, vUv).rgb; pool *= pool * 3.0;
-		color = vec4((pool.r * vTintA.rgb * vTintA.a + pool.g * vTintB.rgb + pool.b * uWarm) * 3.6, 1.0);
+		color = vec4((pool.r * vTintA.rgb * vTintA.a + pool.g * vTintB.rgb + pool.b * uWarm) * 2.2, 1.0);
 	}
 }`;
 
@@ -551,16 +599,10 @@ ${LIGHT}${SHADOW}${HASH}
 in vec3 vAt; in vec3 vNormal; in vec4 vClip;
 out vec4 color;
 float band(float x, float at, float half_, float soft) { return fadeBetween(half_ + soft, half_, abs(x - at)); }
-// Single-cell expanding ring wave for light raindrop ripples inside close wet puddles.
-vec2 rainRipple(vec2 p, float t) {
-	vec2 cell = floor(p), f = fract(p) - 0.5;
-	float h = hash(cell);
-	vec2 d = f - (vec2(fract(h * 17.3), fract(h * 31.7)) - 0.5) * 0.5;
-	float r = length(d) + 1e-4;
-	float age = fract(t * (0.95 + 0.3 * h) + h);
-	float ring = r - age * 0.36;
-	float env = 1.0 / (1.0 + ring * ring * 260.0) * (1.0 - age) * smoothstep(0.0, 0.10, age);
-	return (d / r) * sin(ring * 50.0) * env;
+/** How the water on the road leans: the waves of WATER_FRAGMENT. */
+vec2 waves(vec2 at) {
+	vec2 uv = vec2(at.x / 8.4 + 0.5, (at.y + uWave.x) / 25.6), e = vec2(1.0 / 128.0, 1.0 / 384.0);
+	return vec2(texture(uWater, uv + vec2(e.x, 0)).r - texture(uWater, uv - vec2(e.x, 0)).r, texture(uWater, uv + vec2(0, e.y)).r - texture(uWater, uv - vec2(0, e.y)).r);
 }
 void main() {
 	float y = vAt.y + uDistance;
@@ -574,7 +616,8 @@ void main() {
 	vec4 relief = texture(uRoadRelief, at);
 	float puddle = clamp(max(textureLod(uRoadRelief, at, 4.5).z, textureLod(uRoadRelief, at * 0.37 + 0.31, 4.0).z * 0.85), 0.0, 1.0);
 	puddle = smoothstep(0.12, 0.88, puddle + (noise(vec2(x, y) * 7.0) - 0.5) * 0.18);
-	vec3 albedo = texture(uRoadColor, at, -0.16 * grain).rgb * 0.62;
+	float play = smoothstep(0.3, 1.0, uCalm);
+	vec3 albedo = texture(uRoadColor, at, -0.16 * grain).rgb * mix(0.62, walk ? 0.48 : 0.46, play);
 	vec2 slope = (relief.xy * 2.0 - 1.0) * mix(0.32, 1.0, grain);
 	vec3 glow = vec3(0);
 	if (walk) {
@@ -656,17 +699,17 @@ void main() {
 			albedo *= 1.0 - inPatch * 0.11 - tarSeam * 0.16;
 			puddle = max(puddle, tarSeam * 0.58);
 		}
-		// Road markings and lane studs stay sharp and bright over the asphalt wear.
-		if (uSprint > 0.001) albedo *= mix(vec3(1.0), vec3(0.44, 0.52, 0.78), uSprint);
+		// Road markings and lane studs stay sharp without overpowering boxes or hazards.
+		if (uSprint > 0.001) albedo *= mix(vec3(1.0), vec3(0.76, 0.84, 1.06), uSprint);
 		float worn = 0.55 + 0.45 * smoothstep(0.35, 0.6, noise(vec2(x * 9.0, y * 4.0)) * 0.6 + relief.x * 0.5);
 		float dash = band(ax, 1.15, 0.055, soft) * smoothstep(0.0, softY, 1.55 - abs(mod(y, 6.0) - 3.0));
 		float rim = band(ax, 3.55, 0.04, soft);
-		albedo = mix(albedo, vec3(0.85), (dash + rim * 0.7) * worn);
-		glow += mix(uLine, vec3(0.76, 0.84, 1.0), uSprint * 0.72) * dash * worn * 0.62;
+		albedo = mix(albedo, vec3(mix(0.85, 0.62, play)), (dash + rim * 0.7) * worn);
+		glow += mix(uLine, vec3(0.76, 0.84, 1.0), uSprint * 0.72) * dash * worn * mix(0.62, 0.36, play);
 		float stud = band(ax, 1.15, 0.05, soft) * fadeBetween(softY, 0.0, abs(mod(y + 1.0, 6.0) - 3.0 - 2.55) - 0.10);
 		// Gentle forward-flowing light wave along the lane studs to reinforce forward speed (< 1.1 Hz).
 		float studFlow = 0.88 + 0.18 * (0.5 + 0.5 * sin(y * 0.42 - uTime * 6.2));
-		glow += (x < 0.0 ? uEdgeA : uEdgeB) * stud * 0.9 * studFlow;
+		glow += (x < 0.0 ? uEdgeA : uEdgeB) * stud * mix(0.9, 0.65, play) * studFlow;
 		puddle *= 1.0 - 0.5 * dash;
 		// Wet curb gutter strip and recessed iron storm-drain grates outside the edge line.
 		float gutter = smoothstep(3.52, 3.83, ax);
@@ -694,45 +737,50 @@ void main() {
 			puddle = 0.35; slope = vec2(cos(lid.x * 60.0), cos(lid.y * 60.0)) * 0.12 * detailAA;
 		}
 	}
-	// Very light raindrop ripples inside close wet puddles, skipped in the mirror pass.
-	float rippleFade = fadeBetween(20.0, 5.5, vClip.w) * smoothstep(0.35, 0.72, puddle) * detailAA * step(0.0, uMirror);
-	if (rippleFade > 0.01) slope += rainRipple(vec2(x, y) * 2.0, uTime) * (0.16 * rippleFade);
+	// Rain and the board move the water. It lies deepest in the puddles.
+	vec2 wave = vec2(0);
+	if (!walk) wave = waves(vAt.xy) * fadeBetween(18.0, 10.0, vAt.y) * (0.3 + 0.7 * smoothstep(0.2, 0.7, puddle)) * mix(0.35, 1.0, smoothstep(0.3, 1.0, uCalm));
+	slope += wave * 1.2;
 	vec3 n = normalize(vNormal + (vNormal.z > 0.5 ? vec3(-slope * mix(0.9, 0.25, puddle), 0.0) : vec3(0)));
 	vec3 toEye = normalize(uEye - vAt);
 	float shadow = shadowAt(vAt);
 	vec3 street = calm(streetLight(vAt.xy, 0.0));
 	float dry = 1.0 - 0.45 * puddle;
-	vec3 light = street * 1.25 + uAmbient * 1.1 + uKey * max(dot(n, uKeyFrom), 0.0) * 0.55 * shadow;
-	if (!walk && uSprint > 0.001) light *= mix(vec3(1.0), vec3(0.56, 0.66, 0.92), uSprint);
+	vec3 light = street * mix(1.20, 0.92, play) + uAmbient * mix(1.05, 1.35, play) + uKey * max(dot(n, uKeyFrom), 0.0) * 0.48 * shadow;
+	if (!walk && uSprint > 0.001) light *= mix(vec3(1.0), vec3(0.80, 0.88, 1.06), uSprint);
 	light *= mix(0.55, 1.0, shadow);
+	light += lampLight(vAt, n);
 	vec3 lit = albedo * light * dry;
 	vec2 screen = vClip.xy / vClip.w * 0.5 + 0.5;
 	float near = 1.0 / (1.0 + vClip.w * 0.09);
 	// Slow shimmer on wet pavement neon reflections (< 1 Hz).
 	vec2 wobble = vec2(sin(y * 1.3 - uTime * 2.1 + x * 0.9), cos(y * 0.9 - uTime * 1.6)) * (0.0055 * near * puddle * step(0.0, uMirror));
-	vec2 shake_ = slope * vec2(0.10, 0.16) * near * mix(1.0, 0.35, puddle) + wobble;
-	float blur = 2.0 * normalSpread(n) + mix(3.1, 0.5, smoothstep(0.1, 0.75, puddle)) + (walk ? 0.6 : 0.0);
+	vec2 shake_ = slope * vec2(0.10, 0.16) * near * mix(1.0, 0.35, puddle) + wobble + wave * vec2(0.20, 0.32) * near;
+	float blur = 2.0 * normalSpread(n) + mix(3.1, 0.5, smoothstep(0.1, 0.75, puddle)) + (walk ? 0.6 : 0.0) + min(length(wave) * 5.0, 1.6);
 	vec3 seen = vec3(0);
 	for (int i = 0; i < 4; i++) {
 		float t = (float(i) - 1.5) * 0.035 * (blur / 3.1);
 		seen += textureLod(uReflection, screen + shake_ + vec2(0.0, t), blur).rgb;
 	}
 	seen *= 0.25;
+	vec3 seenGrey = vec3(dot(seen, vec3(0.3, 0.5, 0.2)));
+	seen = mix(seen, mix(seenGrey, seen, 0.95), play);
 	float facing = clamp(dot(n, toEye), 0.0, 1.0);
-	float mirror = mix(0.26, 0.72, puddle) * (0.32 + 0.68 * pow(1.0 - facing, 2.2));
-	mirror *= 1.0 - 0.55 * uCalm;
-	if (!walk && uSprint > 0.001) mirror *= 1.0 - 0.38 * uSprint;
-	if (walk) mirror *= 0.7;
+	float mirror = mix(0.24, 0.66, puddle) * (0.30 + 0.70 * pow(max(1.0 - facing, 0.0), 2.2));
+	mirror *= mix(1.0, 0.22, play);
+	if (!walk && uSprint > 0.001) mirror *= 1.0 - 0.16 * uSprint;
+	if (walk) mirror *= 0.65;
 	if (vNormal.z < 0.5) mirror = 0.0;
-	vec3 reflTint = !walk ? mix(vec3(0.96, 0.97, 1.05), vec3(0.42, 0.52, 0.86), uSprint) : vec3(0.96, 0.97, 1.05);
-	lit = mix(lit, seen * reflTint, mirror) + seen * reflTint * mirror * 0.25;
+	vec3 reflTint = !walk ? mix(vec3(0.84, 0.87, 1.02), vec3(0.56, 0.66, 0.94), uSprint) : vec3(0.86, 0.88, 1.00);
+	lit = mix(lit, seen * reflTint, mirror) + seen * reflTint * mirror * mix(0.22, 0.06, play);
 	if (vNormal.z < 0.5) {
 		vec3 tube = x < 0.0 ? uEdgeA : uEdgeB;
 		// Subtle forward-flowing chase along the curb neon tube (< 1.1 Hz).
 		float curbFlow = 0.88 + 0.20 * (0.5 + 0.5 * sin(y * 0.48 - uTime * 6.8));
-		lit += mix(tube, vec3(1), 0.25) * fadeBetween(0.052, 0.03, abs(vAt.z - 0.088)) * 2.8 * curbFlow;
+		lit += mix(tube, vec3(1), 0.25) * fadeBetween(0.052, 0.03, abs(vAt.z - 0.088)) * mix(2.6, 1.65, play) * curbFlow;
 	}
-	lit += glow;
+	// The road is the largest thing in the picture: a little light of the district, so that it is never a black hole.
+	lit += glow + mix(mix(uMiddle, uLow, 0.4) * 0.85, uAmbient * vec3(1.1, 0.5, 1.7) * 1.2, uSprint) * uLit * 0.45;
 	// The three lanes keep their light; in the final sprint keep mid-ground asphalt cooler than the sunrise sky.
 	lit = fogged(lit, vAt, !walk ? mix(1.0, 0.62, uSprint) : 1.0);
 	if (!walk && uSprint > 0.001) lit *= mix(vec3(1.0), vec3(0.72, 0.80, 1.04), uSprint * fadeBetween(56.0, 22.0, vClip.w));
@@ -1098,13 +1146,13 @@ void main() {
 export const SPRITE_VERTEX = `
 ${PLACE}
 in vec4 row0; in vec4 row1; in vec4 tintA;
-out vec2 vUv; out vec4 vTint; flat out float vKind; flat out float vParam;
+out vec2 vUv; out vec4 vTint; flat out float vKind; flat out float vParam; flat out vec3 vExtra;
 void main() {
 	vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
 	vec3 at = bend(row0.xyz * vec3(1, 1, uMirror)), streak = row1.xyz * vec3(1, 1, uMirror);
 	vec3 toEye = normalize(uEye - at);
 	float size = row0.w;
-	vUv = corner; vTint = tintA; vKind = row1.w; vParam = row1.z;
+	vUv = corner; vTint = tintA; vKind = row1.w; vParam = row1.z; vExtra = row1.xyz;
 	vec3 p;
 	if (vKind > 3.5 && vKind < 8.5) {
 		p = bend(row0.xyz + vec3(corner * size * vec2(1, (vKind > 6.5 ? 1.5 : 2.2) + row1.y), 0));
@@ -1117,6 +1165,31 @@ void main() {
 		vec3 back = uEye - q;
 		float dist = length(back);
 		p = q + back / max(dist, 1e-4) * min(0.75, dist * 0.35);
+	} else if (vKind > 18.5 && vKind < 19.5) {
+		// Upright camera-yawed flame sheet whose upper tongues sweep back in the slipstream (row1: halfH, backSweep, seed).
+		vec2 horiz = normalize(vec2(toEye.y, -toEye.x) + vec2(1e-5, 0.0));
+		vec3 right = vec3(horiz, 0.0);
+		float rise = corner.y * 0.5 + 0.5;
+		vec3 worldPos = row0.xyz + right * (corner.x * size) + vec3(0.0, row1.y * rise, corner.y * row1.x);
+		p = bend(worldPos * vec3(1.0, 1.0, uMirror));
+	} else if (vKind > 19.5 && vKind < 20.5) {
+		// Camera-facing translucent energy barrier pulled slightly toward the eye so the transparent centre frames the pup.
+		vec2 horiz = normalize(vec2(toEye.y, -toEye.x) + vec2(1e-5, 0.0));
+		vec3 right = vec3(horiz, 0.0);
+		vec3 up = vec3(0.0, 0.0, max(row1.x, 0.6));
+		vec3 q = bend((row0.xyz + right * (corner.x * size) + up * (corner.y * size)) * vec3(1.0, 1.0, uMirror));
+		vec3 back = normalize(uEye - q);
+		p = q + back * 0.35;
+	} else if (vKind > 20.5 && vKind < 21.5) {
+		// Ground wake / ignition shockwave (row1.y < 1.5) lies flat on the road; smash impact blast (row1.y >= 1.5) faces the camera.
+		if (row1.y < 1.5) {
+			p = bend(row0.xyz + vec3(corner.x * size, corner.y * row1.x, 0.0));
+		} else {
+			vec2 horiz = normalize(vec2(toEye.y, -toEye.x) + vec2(1e-5, 0.0));
+			vec3 right = vec3(horiz, 0.0);
+			vec3 up = vec3(0.0, 0.0, 1.0);
+			p = bend((row0.xyz + right * (corner.x * size) + up * (corner.y * row1.x)) * vec3(1.0, 1.0, uMirror));
+		}
 	} else {
 		// Celebration shapes (kind >= 10) stay unstretched camera-facing billboards.
 		vec3 aim = vKind > 9.5 ? vec3(0.0) : streak;
@@ -1125,12 +1198,13 @@ void main() {
 		p = at + across * corner.x * size + along * corner.y * size + aim * (corner.y * 0.5 + 0.5);
 	}
 	gl_Position = uView * vec4(p, 1.0);
-	// Marks on the road are not above it: the wet road does not show them again.
-	if (uMirror < 0.0 && vKind > 3.5 && vKind < 8.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+	// Marks and road-hugging pressure wakes stay off the mirror pass so the wet asphalt does not double them.
+	if (uMirror < 0.0 && ((vKind > 3.5 && vKind < 8.5) || (vKind > 20.5 && vKind < 21.5 && row1.y < 1.5))) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 export const SPRITE_FRAGMENT = `
-in vec2 vUv; in vec4 vTint; flat in float vKind; flat in float vParam;
+${HASH}
+in vec2 vUv; in vec4 vTint; flat in float vKind; flat in float vParam; flat in vec3 vExtra;
 out vec4 color;
 void main() {
 	float r = length(vUv);
@@ -1171,6 +1245,9 @@ void main() {
 		float core = fadeBetween(0.165 + fw, 0.165 - fw, line);
 		float rim = fadeBetween(0.23 + fw, 0.15, line) * 0.20;
 		a = (core + rim) * fadeBetween(0.98, 0.98 - edgeFw * 2.4, max(q.x, q.y));
+		// It covers the road like paint: light added to a blue road would turn the red pink.
+		color = vec4(vTint.rgb * vTint.a * a * mix(1.0, 0.45, core), min(a * vTint.a, 1.0));
+		return;
 	} else if (vKind < 9.5) {
 		// Fine chamfered corner brackets matching the HUD; vParam=1 locks a crisp perimeter on the perfect beat.
 		vec2 q = abs(vUv);
@@ -1237,7 +1314,7 @@ void main() {
 		float core = 1.0 - smoothstep(0.0, 0.96, length(w * vec2(1.0, 1.15)));
 		float wisp = 0.72 + 0.28 * sin(w.x * 4.2 + drift) * cos(w.y * 3.6 - drift * 0.6);
 		a = core * core * wisp * fadeBetween(0.98, 0.78, r) * 0.40;
-	} else {
+	} else if (vKind < 18.5) {
 		// Faint downward volumetric light cone under street lamps and large storefront signs.
 		float drop = clamp(0.5 - vUv.y * 0.5, 0.0, 1.0);
 		float spread = 0.18 + drop * 0.74;
@@ -1245,13 +1322,231 @@ void main() {
 		float topSoft = smoothstep(0.0, 0.14, drop);
 		float tailFade = 1.0 - smoothstep(0.22, 0.98, drop);
 		a = side * side * topSoft * tailFade * fadeBetween(0.98, 0.86, abs(vUv.x)) * 0.32;
+	} else if (vKind < 19.5) {
+		// The turbo flame, by how much each bit of gas has left to burn: near white at the root, blue, then a deep blue tip.
+		vec2 at = vUv * 0.5 + 0.5 + uHis;
+		float left = texture(uFlame, at).r;
+		// Finer licks than the sheet can hold, climbing with the gas.
+		float lick = noise(vec2(at.x * 58.0, at.y * 15.0 - uTime * 19.0)) * 0.6 + noise(vec2(at.x * 110.0, at.y * 30.0 - uTime * 29.0)) * 0.4;
+		left = clamp(left - (1.0 - left * 0.8) * max(0.0, lick - 0.32) * 0.62, 0.0, 1.0);
+		// Burning gas glows where it meets the air, so its edges are the bright part and its inside is clear.
+		vec2 e = vec2(2.0 / 288.0, 2.0 / 252.0);
+		vec2 slope = vec2(texture(uFlame, at + vec2(e.x, 0)).r - texture(uFlame, at - vec2(e.x, 0)).r, texture(uFlame, at + vec2(0, e.y)).r - texture(uFlame, at - vec2(0, e.y)).r);
+		float front = smoothstep(0.03, 0.45, length(slope)) * smoothstep(0.02, 0.2, left);
+		float veil = smoothstep(0.03, 0.35, left), body = smoothstep(0.25, 0.8, left), core = smoothstep(0.7, 1.0, left);
+		vec3 light = vec3(0.004, 0.04, 0.95) * veil * 0.42 + vec3(0.004, 0.20, 1.15) * body * 0.50 + vec3(0.26, 0.62, 0.8) * core * core * 0.75;
+		light += mix(vec3(0.01, 0.20, 1.4), vec3(0.28, 0.80, 1.3), body) * front * (0.42 + 0.5 * body);
+		color = vec4(light * 1.7 * vTint.a * smoothstep(0.06, 0.2, at.y), 0.0);
+		return;
+	} else if (vKind < 20.5) {
+		// Volumetric ovoid hex-lattice energy shield: clear centre, subtle curved hex tiles at rim & slow highlight sweep, bottom fades to road.
+		float rad = length(vUv);
+		if (rad > 0.99) discard;
+		float zDome = sqrt(max(0.0, 1.0 - rad * rad));
+		// Project onto curved 3D ovoid surface so hex facets wrap with genuine volume.
+		vec2 sp = vUv / (0.58 + 0.42 * zDome) * 4.2 + vec2(0.0, -uTime * 0.22);
+		vec2 rHex = vec2(1.0, 1.73205);
+		vec2 hHex = rHex * 0.5;
+		vec2 aHex = mod(sp, rHex) - hHex;
+		vec2 bHex = mod(sp - hHex, rHex) - hHex;
+		vec2 gHex = dot(aHex, aHex) < dot(bHex, bHex) ? aHex : bHex;
+		float hexD = 0.5 - max(abs(gHex.x), dot(abs(gHex), normalize(rHex)));
+		float hexLine = smoothstep(0.065, 0.015, hexD);
+		float hexCell = smoothstep(0.02, 0.14, hexD);
+		// Asymmetric grazing Fresnel (never an even flat white ring) + fade smoothly toward the road at bottom.
+		float fresnel = pow(smoothstep(0.46, 0.94, rad), 2.4) * fadeBetween(0.99, 0.90, rad);
+		float asym = 0.35 + 0.65 * clamp(dot(normalize(vUv + vec2(1e-4)), normalize(vec2(sin(uTime * 0.7), 0.75))) * 0.5 + 0.5, 0.0, 1.0);
+		float bottomFade = smoothstep(-0.98, -0.30, vUv.y);
+		// Single slow diagonal specular highlight gliding over the hex surface (~0.55 Hz).
+		float sweep = exp(-pow((vUv.x * 0.74 + vUv.y * 0.66 - sin(uTime * 1.1) * 0.62) * 3.4, 2.0)) * smoothstep(0.28, 0.92, rad) * fadeBetween(0.98, 0.88, rad);
+		float edgeHex = fresnel * asym * (0.28 + 0.72 * hexLine);
+		float sweepHex = sweep * (0.22 * hexCell + 0.78 * hexLine);
+		float mask = (edgeHex * 0.42 + sweepHex * 0.52) * bottomFade;
+		vec3 col = mix(vTint.rgb, vec3(0.92, 0.99, 1.0), clamp(sweep * 0.55 + hexLine * 0.28, 0.0, 1.0));
+		color = vec4(col * mask * vTint.a, 0.0);
+		return;
+	} else if (vKind < 21.5) {
+		// Kind 21: swept V-shaped ground air-wake (mode 0) or torn starburst shockwave / smash blast (mode >= 1).
+		if (vExtra.y < 0.5) {
+			float ax = abs(vUv.x);
+			float along = vUv.y * 0.5 + 0.5;
+			float n = noise(vec2(vUv.x * 4.2, vUv.y * 3.6 + uTime * 7.2));
+			float n2 = noise(vec2(vUv.x * 8.5, vUv.y * 6.5 + uTime * 11.0));
+			float wing = 0.14 + (1.0 - along) * 0.66;
+			float plume = exp(-pow((ax - wing) * 5.2, 2.0)) * (0.55 + 0.75 * n) * (0.65 + 0.35 * n2);
+			float spray = smoothstep(0.10, 0.88, ax) * fadeBetween(0.96, 0.45, ax) * n * 0.38;
+			float endFade = smoothstep(0.0, 0.22, along) * fadeBetween(0.98, 0.65, along);
+			float boxFade = fadeBetween(0.98, 0.80, ax);
+			vec3 wakeCol = mix(vec3(0.06, 0.42, 1.0), vec3(0.84, 0.96, 1.0), 0.3 * smoothstep(0.35, 0.95, plume));
+			color = vec4(wakeCol * (plume * 0.9 + spray) * endFade * boxFade * vTint.a, 0.0);
+			return;
+		} else {
+			float p = clamp(vExtra.z, 0.0, 1.0);
+			float ang = atan(vUv.y, vUv.x);
+			float j = noise(vec2(ang * 3.4 + p * 2.5, r * 5.0 - p * 4.0));
+			float rays = pow(0.5 + 0.5 * sin(ang * 9.0 + j * 4.5), 3.0);
+			float front = exp(-pow((r - (0.14 + 0.74 * p)) * 10.5, 2.0)) * (0.45 + 0.85 * j);
+			float core = (vExtra.y > 1.5 ? exp(-r * r * 14.0) * (1.0 - p) * 1.4 : 0.0);
+			float spikes = rays * smoothstep(0.08, 0.35, r) * fadeBetween(0.96, 0.32 + 0.45 * p, r) * (1.0 - p * 0.7);
+			float fade = (1.0 - p) * fadeBetween(0.98, 0.82, r);
+			vec3 blastCol = mix(vTint.rgb, vec3(0.92, 0.98, 1.0), clamp(core + front * 0.65, 0.0, 1.0));
+			color = vec4(blastCol * (front * 0.95 + spikes * 0.65 + core) * fade * vTint.a, 0.0);
+			return;
+		}
+	} else {
+		// Kind 22: tumbling hexagonal shield shard (foreshortens and spins cleanly as it flies off on impact).
+		float spin = uTime * 11.0 + vExtra.z * 9.0;
+		float flip = max(0.22, abs(cos(uTime * 15.0 + vExtra.x * 6.0)));
+		float cs = cos(spin), sn = sin(spin);
+		vec2 p = mat2(cs, -sn, sn, cs) * vUv;
+		p.y /= flip;
+		vec2 q = abs(p);
+		float hex = max(q.x * 0.866025 + q.y * 0.5, q.y) - 0.72;
+		float fw = clamp(fwidth(hex) * 1.2, 0.02, 0.12);
+		float face = fadeBetween(fw, -fw, hex);
+		float rim = fadeBetween(0.14 + fw, 0.0, abs(hex));
+		vec3 shardCol = mix(vTint.rgb, vec3(0.95, 1.0, 1.0), rim * 0.75 + (1.0 - flip) * 0.35);
+		color = vec4(shardCol * (face * 0.45 + rim * 0.85) * vTint.a, 0.0);
+		return;
 	}
 	color = vec4(vTint.rgb * vTint.a * a, 0.0);
 }`;
 
+const POINT = `
+/** Where a point of the picture lies in the street, as the bent road shows it. */
+vec3 pointAt(vec2 uv) {
+	vec4 p = uUnview * vec4(vec3(uv, texture(uDepth, uv).r) * 2.0 - 1.0, 1.0);
+	return p.xyz / p.w;
+}
+`;
+
+/** Half as wide as the picture: the light that hangs in the wet air (rgb), and how open a place is to the light around it (a). */
+export const AIR_FRAGMENT = `
+${LIGHT}${HASH}${POINT}
+in vec2 vUv; out vec4 color;
+float openness(vec3 at, float away, float grain) {
+	vec2 e = uTexel;
+	vec3 l = at - pointAt(vUv - vec2(e.x, 0)), r = pointAt(vUv + vec2(e.x, 0)) - at, d = at - pointAt(vUv - vec2(0, e.y)), u = pointAt(vUv + vec2(0, e.y)) - at;
+	vec3 n = normalize(cross(dot(l, l) < dot(r, r) ? l : r, dot(d, d) < dot(u, u) ? d : u));
+	const float REACH = 0.7;
+	vec2 wide = vec2(1.0 / uAspect, 1.0) * REACH * uShare / away;
+	float shut = 0.0;
+	for (int i = 0; i < 9; i++) {
+		float k = (float(i) + grain) / 9.0, turn = (float(i) + grain) * 2.39996;
+		vec3 v = pointAt(vUv + vec2(cos(turn), sin(turn)) * k * wide) - at;
+		float square = dot(v, v);
+		shut += max(dot(v, n) - 0.012 - 0.003 * away, 0.0) / (square + 0.02) * fadeBetween(REACH * 1.4, REACH * 0.7, sqrt(square));
+	}
+	return max(0.0, 1.0 - shut * 0.75 / 9.0);
+}
+void main() {
+	vec3 at = pointAt(vUv), ray = at - uEye;
+	float away = length(ray), grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	ray /= away;
+	float open = away < 60.0 ? mix(openness(at, away, grain), 1.0, smoothstep(30.0, 60.0, away)) : 1.0;
+	// Along the line of sight, mist takes up the light of signs and lamps: thick on the wet road, thin above it, in drifts.
+	float end = min(away, 52.0), was = 0.0;
+	vec3 sum = vec3(0);
+	for (int i = 0; i < 10; i++) {
+		float next = end * pow(float(i + 1) / 10.0, 1.5);
+		vec3 p = uEye + ray * mix(was, next, grain);
+		p.xz -= uBend * pow(max(p.y, 0.0), 2.0);
+		float drift = noise(vec2(p.x * 0.5 + uTime * 0.12, (p.y + uDistance) * 0.28) + p.z * 0.7);
+		vec3 light = streetLight(p.xy, 1.0 + max(p.z, 0.0) * 0.5);
+		// Only where a lamp or a window is strong does the air shine; near him it is clear.
+		light *= smoothstep(0.25, 1.6, max(light.r, max(light.g, light.b))) * smoothstep(3.5, 12.0, mix(was, next, grain));
+		sum += light * exp(-max(p.z, 0.0) * 0.30) * (0.2 + 1.9 * drift * drift) * step(abs(p.x), 6.4) * mix(0.3, 1.0, smoothstep(2.6, 5.2, abs(p.x))) * (next - was); // the lanes stay clear
+		was = next;
+	}
+	sum = calm(sum) * 0.0050;
+	sum /= 1.0 + 3.0 * max(sum.r, max(sum.g, sum.b));
+	// The flame's own halo in the mist: the whole of its light along the line, in one stroke.
+	vec3 lamp = uLamp.xyz - uEye;
+	float along = dot(lamp, ray), aside = sqrt(max(dot(lamp, lamp) - along * along, 0.0) + 0.5);
+	sum += LAMP * uLamp.w * 0.008 * (atan((away - along) / aside) + atan(along / aside)) / aside;
+	color = vec4(sum, open);
+}`;
+
+/** Takes the grain out of the picture above without crossing an edge. */
+export const SETTLE_FRAGMENT = `
+${POINT}
+in vec2 vUv; out vec4 color;
+void main() {
+	float away = distance(pointAt(vUv), uEye);
+	vec4 sum = vec4(0);
+	float all = 0.0;
+	for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+		vec2 at = vUv + vec2(x, y) * uTexel;
+		float same = max(0.001, 1.0 - abs(distance(pointAt(at), uEye) - away) / (0.05 * away + 0.1));
+		sum += texture(uAir, at) * same;
+		all += same;
+	}
+	color = sum / all;
+}`;
+
+export const WEATHER_FRAGMENT = `
+${HASH}${POINT}
+in vec2 vUv; out vec4 color;
+void main() {
+	vec2 at = vUv;
+	if (uLamp.w > 0.05) {
+		// Hot air over the flame bends the light of what is behind it.
+		vec3 ray = pointAt(vUv) - uEye, lamp = uLamp.xyz + vec3(0, 0, 0.7) - uEye;
+		float away = length(ray), along = dot(lamp, ray) / away;
+		float heat = uLamp.w * exp(-1.1 * max(dot(lamp, lamp) - along * along, 0.0)) * smoothstep(along + 0.5, along + 2.0, away);
+		vec2 p = vUv * vec2(uAspect, 1.0) * 26.0 - vec2(0, uTime * 7.0);
+		at += (vec2(noise(p), noise(p + 31.0)) - 0.5) * heat * 0.0032;
+	}
+	vec3 c = texture(uPicture, at).rgb;
+	vec4 air = texture(uAir, vUv);
+	if (uBack.z > 0.0) {
+		// Layered dark cyberpunk mist, soft diagonal shafts, and distant skyline silhouettes behind title and receipt.
+		vec3 spot = pointAt(vUv);
+		float behind = max(smoothstep(7.0, 12.0, distance(spot, uEye)), smoothstep(2.6, 3.6, abs(spot.x))) * uBack.z;
+		vec2 from = (vUv - uBack.xy) * vec2(uAspect, 1.0);
+		float r = length(from);
+		float ray = 0.5 + 0.5 * sin(atan(from.y, from.x) * 14.0 + uTime * 0.22);
+		// A poster: one bright colour, broad still rays from behind him, and the town as a flat cut-out.
+		vec3 mist = mix(vec3(0.0, 0.30, 0.62), vec3(0.0, 0.10, 0.42), smoothstep(0.1, 1.1, r));
+		mist *= 1.0 + 0.34 * smoothstep(0.42, 0.58, ray) * smoothstep(0.1, 0.5, r);
+		float sx1 = vUv.x * 13.0 + 0.35, id1 = floor(sx1), fx1 = fract(sx1);
+		float h1 = 0.22 + 0.26 * hash(vec2(id1, 3.1)), in1 = step(vUv.y, h1) * step(0.06, fx1);
+		mist = mix(mist, vec3(0.0, 0.045, 0.27), in1 * 0.75);
+		c = mix(c, mist + c * 0.14, behind * 0.90);
+		air *= 1.0 - 0.8 * behind;
+		air.a += 0.8 * behind;
+	}
+	// What glows by itself is not darkened by a corner.
+	float shade = mix(air.a, 1.0, smoothstep(0.7, 2.5, max(c.r, max(c.g, c.b))));
+	color = vec4(c * shade + air.rgb, 1.0);
+}`;
+
+/**
+ * The water on the road: how high it stands (r) and how fast it rises (g), 6.6 cm a cell. It lies still in the street, and
+ * so moves through a window of 25.6 m that wraps round. uWave: the street's place in it, and a number for this step.
+ */
+export const WATER_FRAGMENT = `
+${HASH}
+in vec2 vUv; out vec4 color;
+float drop(vec2 to, float size) { return exp(-dot(to, to) / (size * size)); }
+void main() {
+	vec2 at = vec2((vUv.x - 0.5) * 8.4, mod(vUv.y * 25.6 - uWave.x + 6.0, 25.6) - 6.0);
+	vec4 here = texture(uWater, vUv);
+	float around_ = (texture(uWater, vUv + vec2(uTexel.x, 0)).r + texture(uWater, vUv - vec2(uTexel.x, 0)).r + texture(uWater, vUv + vec2(0, uTexel.y)).r + texture(uWater, vUv - vec2(0, uTexel.y)).r) * 0.25;
+	float rise = (here.g + (around_ - here.r) * 0.9) * 0.975;
+	float high = here.r * 0.995 + rise;
+	// The air under his board presses the water aside.
+	rise -= uKeep.z * exp(-pow((at.x - uKeep.x) / 0.26, 2.0) - pow((at.y - uKeep.y) / 0.5, 2.0));
+	for (int i = 0; i < 4; i++) rise -= uSplash[i].z * drop(at - uSplash[i].xy, 0.22 + 0.25 * uSplash[i].z);
+	vec2 cell = floor(vec2(at.x, vUv.y * 25.6) * 1.25);
+	if (hash(cell + uWave.y) > 1.0 - uKeep.w) rise -= 0.35 * drop(fract(vec2(at.x, vUv.y * 25.6) * 1.25) - 0.25 - 0.5 * vec2(hash(cell + uWave.y + 3.0), hash(cell + uWave.y + 7.0)), 0.11);
+	// New road comes in still.
+	color = vec4(at.y > 18.6 || at.y < -5.5 ? vec2(0) : vec2(high, rise), 0, 1);
+}`;
+
 export const SHRINK_FRAGMENT = `
 in vec2 vUv; out vec4 color;
-vec3 take(vec2 o) { return min(texture(uPicture, vUv + o * uTexel).rgb, vec3(24.0)); }
+vec3 take(vec2 o) { return min(textureLod(uPicture, vUv + o * uTexel, 0.0).rgb, vec3(24.0)); }
 void main() {
 	vec3 sum = take(vec2(0)) * 4.0 + take(vec2(-1, -1)) + take(vec2(1, -1)) + take(vec2(-1, 1)) + take(vec2(1, 1));
 	sum = sum * 0.5 / 4.0 + (take(vec2(-2, 0)) + take(vec2(2, 0)) + take(vec2(0, -2)) + take(vec2(0, 2)) + take(vec2(-2, -2)) + take(vec2(2, 2)) + take(vec2(-2, 2)) + take(vec2(2, -2))) * 0.0625 * 1.0;
@@ -1269,7 +1564,9 @@ void main() {
 }`;
 
 export const LENS_FRAGMENT = `
-in vec2 vUv; out vec4 color;
+${POINT}in vec2 vUv; out vec4 color;
+/** How far out of focus: 0 up to uFar metres, 1 well behind it. */
+float beyond(vec2 uv) { return smoothstep(uFar, uFar * 3.0, distance(pointAt(uv), uEye)); }
 vec3 film(vec3 x) {
 	// Narkowicz's fit of the ACES curve with gentle highlight rolloff so neon signs keep their hue instead of clipping flat white.
 	x = x / (1.0 + 0.045 * max(x - 1.6, vec3(0.0)));
@@ -1286,13 +1583,26 @@ void main() {
 	if (pull > 0.0005) {
 		// So many steps, about two points apart, that no dots are left for the sharpening to find.
 		float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-		for (int i = 0; i < 24; i++) sum += texture(uPicture, vUv - out_ * pull * (float(i) + jitter) / 24.0).rgb;
+		for (int i = 0; i < 24; i++) sum += textureLod(uPicture, vUv - out_ * pull * (float(i) + jitter) / 24.0, 0.0).rgb;
 		sum /= 24.0;
-	} else sum = texture(uPicture, vUv).rgb;
+	} else sum = textureLod(uPicture, vUv, 0.0).rgb;
+	// A long lens on the title and the receipt: what lies far behind him melts into soft discs.
+	if (uFar > 0.0) {
+		float own = beyond(vUv);
+		vec4 all = vec4(sum, 1.0) * (1.0 - 0.9 * own);
+		float first = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+		for (int i = 1; i < 48; i++) {
+			float turn = first + float(i) * 2.39996, reach = sqrt(float(i) / 48.0);
+			vec2 at = vUv + vec2(cos(turn) / uAspect, sin(turn)) * reach * 0.014 * max(own, 0.35);
+			float theirs = beyond(at);
+			all += vec4(min(textureLod(uPicture, at, 1.6 * min(own, theirs)).rgb, vec3(12.0)), 1.0) * smoothstep(reach - 0.15, reach + 0.05, min(own, theirs) + 0.001) * step(0.02, own);
+		}
+		sum = all.rgb / all.a;
+	}
 	sum += texture(uBloom, vUv).rgb * 0.105;
 	sum *= uBright * (1.0 - 0.3 * smoothstep(0.5, 1.3, r));
 	vec3 c = film(sum);
-	c = pow(c, vec3(1.0 / 2.2));
+	c = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
 	// Anchor deep shadows gently so distant towers and wet asphalt stay rich instead of washed-out grey.
 	float lum = dot(c, vec3(0.3, 0.55, 0.15));
 	c *= 1.0 - 0.09 * (1.0 - smoothstep(0.04, 0.34, lum));
@@ -1347,4 +1657,103 @@ void main() {
 	c = clamp((c + (n + s + e + w) * much) / (1.0 + 4.0 * much), 0.0, 1.0);
 	c += (fract(sin(dot(gl_FragCoord.xy + uTime, vec2(41.3, 289.1))) * 29871.3) - 0.5) * 0.010; // no bands in the dark
 	color = vec4(c, 1.0);
+}`;
+
+/**
+ * The turbo flame is a gas. Each step solves how it moves on a small upright sheet that travels with him:
+ * hot gas rises, whirls keep turning, and what has left him stays behind when he changes lanes or jumps.
+ */
+const GAS = `
+${HASH}
+in vec2 vUv;
+out vec4 color;
+const vec2 GAS_SIZE = vec2(4.8, 4.2), GAS_LOW = vec2(-2.4, -0.35);
+/** How strongly gas burns here: a thin shell around his body, and the edges of the board. */
+float burner(vec2 p) {
+	float up = clamp(p.y, 0.3, 1.4);
+	float shell = length(p - vec2(0.0, up)) - mix(0.48, 0.58, smoothstep(0.5, 1.3, up)) - uFire.y * 0.06;
+	float body = fadeBetween(0.10, -0.10, shell);
+	float board = fadeBetween(0.68, 0.40, abs(p.x)) * fadeBetween(0.16, 0.03, abs(p.y - 0.08));
+	// It comes in jets that wander, open and close.
+	float jets = noise(vec2(p.x * 5.0 + 9.0 + sin(uTime * 2.3), uTime * 5.0 - p.y * 1.2)) * 0.65 + noise(vec2(p.x * 12.0 - 5.0, uTime * 11.0 - p.y * 2.0)) * 0.35;
+	return max(body, board) * smoothstep(0.22, 0.60, jets);
+}
+/** The same along the way he went in this step, so that a quick lane change leaves no gaps. */
+float trail(vec2 p) {
+	float most = 0.0;
+	for (int i = 0; i < 6; i++) most = max(most, burner(p + uMove.xy * float(i) / 6.0));
+	return most;
+}
+`;
+
+/** uMove: how far he went across and up in this step, the road's height below him, seconds. uFire: strength, blast, draw. uHis: his speed. */
+export const GASFLOW_FRAGMENT = `${GAS}
+float spin(vec2 at) {
+	return texture(uGas, at + vec2(uTexel.x, 0)).y - texture(uGas, at - vec2(uTexel.x, 0)).y - texture(uGas, at + vec2(0, uTexel.y)).x + texture(uGas, at - vec2(0, uTexel.y)).x;
+}
+void main() {
+	float dt = uMove.w;
+	vec2 p = GAS_LOW + vUv * GAS_SIZE, from = vUv + (uMove.xy - texture(uGas, vUv).xy * dt) / GAS_SIZE;
+	vec2 v = texture(uGas, from).xy * 0.992;
+	float heat = texture(uFlame, from).r;
+	v.y += dt * heat * 36.0;
+	float here = spin(vUv);
+	vec2 slope = vec2(abs(spin(vUv + vec2(uTexel.x, 0))) - abs(spin(vUv - vec2(uTexel.x, 0))), abs(spin(vUv + vec2(0, uTexel.y))) - abs(spin(vUv - vec2(0, uTexel.y))));
+	v += dt * 12.0 * here * vec2(slope.y, -slope.x) / (length(slope) + 0.02);
+	// The wind of the ride shakes the hot gas.
+	vec2 gust = vec2(noise(p * 3.1 + vec2(3.0, -uTime * 9.0)), noise(p * 3.1 + vec2(41.0, -uTime * 9.0))) - 0.5;
+	v += dt * gust * vec2(52.0, 60.0) * heat;
+	float lit = trail(p) * uFire.x;
+	v = mix(v, uHis * 0.6 + vec2(p.x * 3.4, 3.2), lit * 0.35);
+	// The ride itself blows it up and back: a steady draught that stretches every tongue.
+	v.y += (2.6 - v.y) * dt * 2.5 * smoothstep(0.0, 0.3, heat);
+	vec2 away = p - vec2(0.0, 0.85);
+	float reach = length(away);
+	v += away / (reach + 0.05) * exp(-reach * reach * 1.3) * (uFire.y - uFire.z);
+	if (p.y < uMove.z + 0.05) v.y = max(v.y, 0.0);
+	if (p.y < uMove.z) v *= 0.0;
+	color = vec4(clamp(v, -16.0, 16.0), 0.0, 1.0);
+}`;
+
+/** The pressure that keeps the gas from piling up. Burning gas swells. */
+export const GASPRESS_FRAGMENT = `${GAS}
+void main() {
+	vec2 x = vec2(uTexel.x, 0), y = vec2(0, uTexel.y);
+	vec4 was = texture(uFlame, vUv);
+	float swell = was.g;
+	if (uFirst > 0.5) {
+		swell = 0.5 * (texture(uGas, vUv + x).x - texture(uGas, vUv - x).x + texture(uGas, vUv + y).y - texture(uGas, vUv - y).y);
+		swell -= burner(GAS_LOW + vUv * GAS_SIZE) * uFire.x * 0.05;
+	}
+	float around = texture(uFlame, vUv + x).r + texture(uFlame, vUv - x).r + texture(uFlame, vUv + y).r + texture(uFlame, vUv - y).r;
+	color = vec4((around - swell) * 0.25, swell, 0.0, 1.0);
+}`;
+
+export const GASEVEN_FRAGMENT = `${GAS}
+void main() {
+	vec2 x = vec2(uTexel.x, 0), y = vec2(0, uTexel.y);
+	vec2 push = vec2(texture(uFlame, vUv + x).r - texture(uFlame, vUv - x).r, texture(uFlame, vUv + y).r - texture(uFlame, vUv - y).r);
+	// Not all of it: the real flame has a third way to go, towards us.
+	color = vec4(texture(uGas, vUv).xy - push * 0.75, 0.0, 1.0);
+}`;
+
+/** What still burns, carried along by the gas: 1 when it leaves him, 0 when it is spent. */
+export const GASBURN_FRAGMENT = `${GAS}
+void main() {
+	float dt = uMove.w;
+	vec2 p = GAS_LOW + vUv * GAS_SIZE;
+	vec2 midway = vUv + (uMove.xy - texture(uGas, vUv).xy * dt) * 0.5 / GAS_SIZE;
+	vec2 from = vUv + (uMove.xy - texture(uGas, midway).xy * dt) / GAS_SIZE;
+	float left = texture(uFlame, from).r;
+	// Bilinear reading blurs a little each step; this gives the edge back.
+	vec2 e = uTexel;
+	float around = 0.25 * (texture(uFlame, from + vec2(e.x, 0)).r + texture(uFlame, from - vec2(e.x, 0)).r + texture(uFlame, from + vec2(0, e.y)).r + texture(uFlame, from - vec2(0, e.y)).r);
+	left = clamp(left + (left - around) * 0.30, 0.0, 1.0);
+	// Some of it burns out sooner: that tears the top into tongues.
+	float quick = noise(vec2(p.x * 6.5 + 3.0, p.y * 1.6 - uTime * 6.5)) * 0.65 + noise(vec2(p.x * 15.0, p.y * 3.4 - uTime * 11.0)) * 0.35;
+	left -= dt * (1.7 + 7.2 * smoothstep(0.34, 0.62, quick)) * (1.25 - 0.7 * left);
+	left = max(left, trail(p) * uFire.x * (0.74 + 0.26 * noise(vec2(p.x * 9.0 + 2.0, p.y * 2.2 - uTime * 7.0))));
+	vec2 inside = smoothstep(vec2(0.0), vec2(0.06), from) * smoothstep(vec2(0.0), vec2(0.06), 1.0 - from);
+	if (p.y < uMove.z) left = 0.0;
+	color = vec4(max(left, 0.0) * inside.x * inside.y, 0.0, 0.0, 1.0);
 }`;

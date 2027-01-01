@@ -1,4 +1,5 @@
 // Small things that fly for a moment: sparks, puffs, rain, loose boxes and words.
+import { GRAB_SECONDS } from './dodgeThrowSmash.js';
 import { turnAbout } from './gl.js';
 import { drawText, textWidth } from './neonText.js';
 
@@ -7,6 +8,10 @@ export const SPARK = 0;
 export const PUFF = 1;
 export const STREAK = 3;
 export const AIM_FRAME = 9;
+export const AURA_FLAME = 19;
+export const SHIELD_SHELL = 20;
+export const AURA_GROUND = 21;
+export const SHIELD_SHARD = 22;
 const MOON = 10;
 const STAR = 11;
 const LEAF = 12;
@@ -34,38 +39,81 @@ export function add(sparks, bit) {
 }
 
 const FEATHER = [0.27, 1, 0.67];
+const MIST = [0.46, 0.54, 0.68];
+const ROAD_DUST = [0.34, 0.40, 0.54];
 
-/** A broken octagon drawn flat on the pavement. Each dash expands from the same centre. */
-function shock(sparks, run, hit, many) {
-	const reach = hit ? 2.6 + Math.min(4, many) * 0.27 : 1.9;
-	const life = hit ? 0.38 : 0.28;
-	for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-		const path = [[0.26, 1], [0.66, 1], [1, 0.62], [1, 0.13]];
-		for (let i = 1; i < path.length; i++) {
-			const [a, b] = path[i - 1], [c, d] = path[i];
-			const edge = { x: run.x, a: sx * a, b: sy * b, dx: sx * (c - a), dy: sy * (d - b), reach };
-			add(sparks, { edge, x: run.x + edge.a * 0.6, y: 0.55 + edge.b, z: 0.075, kind: STREAK,
-				life, size: hit ? 0.085 : 0.062, color: i === 2 ? WHITE : FEATHER, power: hit ? 3.2 : 2.2, streak: 1 });
-		}
-	}
-	const count = hit ? 20 + 3 * Math.min(4, many) : 14;
-	for (let i = 0; i < count; i++) {
+/** Owl lift: light feathers at trigger, then a downward wind/dust/mist burst and swirling feathers when the cords snap taut at GRAB_SECONDS. */
+export function liftOff(sparks, run) {
+	// Light initial flutter right when the owls swoop in.
+	for (let i = 0; i < 4; i++) {
 		const side = i % 2 ? 1 : -1;
-		const spread = Math.sin(i * 2.4);
 		add(sparks, {
-			x: run.x + side * 0.54, y: 0.4 + spread, z: 0.12, kind: STREAK, life: life + 0.09 * spread,
-			vx: side * (hit ? 6 + i % 6 : 1.6), vy: run.speed * 0.48 + spread * 5, vz: hit ? 1.3 + i % 4 : 5 + i % 5,
-			gravity: hit ? 19 : 6, streak: 0.022, size: 0.034, grow: -0.05, power: 3.1, color: i % 3 ? FEATHER : WHITE,
+			x: run.x + side * (0.28 + unit(sparks) * 0.35), y: 0.15 + (unit(sparks) - 0.5) * 0.4, z: run.y + 1.35 + unit(sparks) * 0.5,
+			vx: side * (0.8 + unit(sparks) * 1.0), vy: (unit(sparks) - 0.5) * 1.2, vz: 0.6 + unit(sparks) * 0.8,
+			color: i % 3 ? WHITE : FEATHER, kind: LEAF, size: 0.085, gravity: 1.6, drag: 2.6, life: 0.55, power: 1.8, swirl: side * 2.2,
+		});
+	}
+	add(sparks, {
+		x: run.x, y: 0.1, z: 0.12, vx: 0, vy: -0.6, vz: 0.4,
+		color: MIST, kind: PUFF, size: 0.32, grow: 0.65, drag: 3.0, life: 0.32, power: 0.45,
+	});
+	// Delayed yank burst at GRAB_SECONDS (0.26s): radial low road-dust & mist pushed outward + swirling feathers, no rings or polygons.
+	for (let i = 0; i < 16; i++) {
+		const ang = (i / 16) * Math.PI * 2 + (unit(sparks) - 0.5) * 0.25;
+		const speed = 3.2 + unit(sparks) * 2.8;
+		const mist = i % 3 !== 0;
+		add(sparks, {
+			x: run.x, y: 0.15, z: 0.09 + unit(sparks) * 0.12,
+			ox: Math.cos(ang) * 0.32, oy: Math.sin(ang) * 0.24, anchor: run,
+			vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed * 0.72 - 0.8, vz: 0.35 + unit(sparks) * 0.55,
+			color: i % 5 === 0 ? FEATHER : mist ? MIST : ROAD_DUST, kind: PUFF,
+			size: 0, holdSize: 0.24 + unit(sparks) * 0.14, grow: 0.95, drag: 3.2, life: 0.46 + unit(sparks) * 0.14,
+			power: 0, holdPower: i % 5 === 0 ? 0.65 : 0.78, wait: GRAB_SECONDS,
+		});
+	}
+	for (let i = 0; i < 7; i++) {
+		const ang = (i / 7) * Math.PI * 2 + unit(sparks) * 0.4;
+		const side = Math.cos(ang) >= 0 ? 1 : -1;
+		add(sparks, {
+			x: run.x, y: 0.1, z: 0.9 + unit(sparks) * 0.9,
+			ox: Math.cos(ang) * 0.55, oy: Math.sin(ang) * 0.35, anchor: run,
+			vx: Math.cos(ang) * (1.4 + unit(sparks) * 1.4), vy: Math.sin(ang) * 1.2 - 0.5, vz: 1.0 + unit(sparks) * 1.3,
+			color: i % 3 === 0 ? FEATHER : WHITE, kind: LEAF,
+			size: 0, holdSize: 0.09 + unit(sparks) * 0.03, gravity: 1.9, drag: 2.5, life: 0.78 + unit(sparks) * 0.25,
+			power: 0, holdPower: 2.0, wait: GRAB_SECONDS, swirl: side * (2.2 + unit(sparks) * 1.4),
 		});
 	}
 }
 
-export function liftOff(sparks, run) {
-	shock(sparks, run, false, 0);
-}
-
+/** Dive-smash landing: volumetric low dust/mist wave and jagged ground shock + upward grit, no flat polygons or rings. */
 export function strikeGround(sparks, run, many) {
-	shock(sparks, run, true, many);
+	const boost = 1 + Math.min(4, many) * 0.16;
+	add(sparks, {
+		x: run.x, y: 0.25, z: 0.07,
+		vx: 2.6 * boost, vy: 1, vz: 0,
+		color: FEATHER, kind: AURA_GROUND, size: 2.8 * boost, streak: 1, life: 0.32, power: 2.5, blast: true, follow: 0.2,
+	});
+	const puffs = 18 + Math.min(4, many) * 2;
+	for (let i = 0; i < puffs; i++) {
+		const ang = (i / puffs) * Math.PI * 2 + (unit(sparks) - 0.5) * 0.2;
+		const speed = (4.2 + unit(sparks) * 3.8) * boost;
+		add(sparks, {
+			x: run.x + Math.cos(ang) * 0.35, y: 0.2 + Math.sin(ang) * 0.25, z: 0.1 + unit(sparks) * 0.14,
+			vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed * 0.75 - 0.6, vz: 0.5 + unit(sparks) * 0.9,
+			color: i % 4 === 0 ? FEATHER : i % 2 ? MIST : ROAD_DUST, kind: PUFF,
+			size: 0.28 + unit(sparks) * 0.16, grow: 1.15, drag: 3.1, life: 0.48 + unit(sparks) * 0.14, power: i % 4 === 0 ? 0.75 : 0.85,
+		});
+	}
+	const grit = 14 + Math.min(4, many) * 2;
+	for (let i = 0; i < grit; i++) {
+		const side = i % 2 ? 1 : -1;
+		const spread = (unit(sparks) - 0.5) * 2;
+		add(sparks, {
+			x: run.x + side * (0.45 + unit(sparks) * 0.25), y: 0.25 + spread * 0.5, z: 0.14,
+			vx: side * (5.2 + unit(sparks) * 4.5) * boost, vy: run.speed * 0.38 + spread * 4, vz: 2.2 + unit(sparks) * 3.8,
+			color: i % 3 ? WHITE : FEATHER, kind: STREAK, size: 0.032, streak: 0.025, gravity: 17, drag: 1.8, life: 0.36, power: 3.0,
+		});
+	}
 }
 
 export function burst(sparks, [x, y, z], count, color, power = 5, options = {}) {
@@ -188,22 +236,106 @@ export function say(sparks, at, text, color, size = 30, life = 0.7) {
 	sparks.words = words.slice(0, words[1]?.kind === 'FULL' ? 1 : 2);
 }
 
+/** A bit with weight: it bounces, then lies on the road and is left behind. Small steps keep it from falling through. */
+function tumble(bit, dt, ride) {
+	const steps = Math.max(1, Math.ceil(dt * 120));
+	const step = dt / steps;
+	for (let i = 0; i < steps; i++) {
+		const slow = Math.exp(-(bit.lying ? 6 : bit.drag) * step);
+		bit.vx *= slow;
+		bit.vy *= slow;
+		if (bit.lying) bit.along *= slow;
+		else {
+			// Hot air lifts a glowing one until it has cooled.
+			bit.vz = bit.vz * slow + ((bit.buoy ?? 0) * Math.exp(-bit.age * 4) - bit.gravity) * step;
+			if (bit.sway) bit.vx += Math.sin(bit.age * 10 + bit.sway) * 3.5 * step;
+			bit.z += bit.vz * step;
+			if (bit.z < 0.02) {
+				bit.z = 0.02;
+				if (bit.bounces-- > 0 && bit.vz < -0.65) {
+					bit.vz *= -bit.bounce;
+					bit.vx *= 0.85;
+					bit.vy *= 0.85;
+					bit.along *= 0.7;
+				} else bit.lying = true;
+			}
+		}
+		bit.x += bit.vx * step;
+		bit.y += bit.vy * step - (ride * (1 - bit.along)) / steps;
+	}
+	if (!bit.cool) return;
+	// White-hot, then its own color, then dark.
+	const [hot, warm, cold] = bit.cool;
+	const heat = Math.max(0, 1 - bit.age / bit.life) ** 1.6 * 2;
+	bit.color = warm.map((c, i) => (heat > 1 ? c + (hot[i] - c) * (heat - 1) : cold[i] + (c - cold[i]) * heat));
+	bit.full ??= bit.power;
+	bit.power = bit.full * heat * 0.5 * Math.min(1, Math.max(0, bit.y + 2.6)); // out before it reaches the camera
+}
+
+const WATER = [0.62, 0.8, 1];
+
+/** Water off the wet road: thrown up by the edge of his board in a lane change, or all round when he lands (then dt is 0). */
+export function spray(sparks, run, dt, sideways, calm) {
+	const landed = dt === 0;
+	if (!landed && (run.y > 0.05 || Math.abs(sideways) < 3)) return;
+	sparks.waterDue = landed ? (calm ? 8 : 26) : Math.min(4, (sparks.waterDue ?? 0) + dt * Math.abs(sideways) * (calm ? 3 : 14));
+	for (; sparks.waterDue >= 1; sparks.waterDue--) {
+		const turn = unit(sparks) * Math.PI * 2;
+		const push = 1.6 + unit(sparks) * 2.4;
+		// The edge that digs in is the one he leans away from.
+		const way = landed ? Math.cos(turn) * push : -Math.sign(sideways) * push * 1.2;
+		add(sparks, {
+			x: run.x + Math.sign(way) * 0.3, y: landed ? Math.sin(turn) * 0.4 : (unit(sparks) - 0.6) * 0.9, z: 0.05, vx: way, vy: landed ? Math.sin(turn) * push * 0.7 : -1 - unit(sparks) * 2, vz: 1.4 + unit(sparks) * 2.4,
+			color: WATER, size: 0.010 + unit(sparks) * 0.014, power: 0.9, gravity: 15, drag: 1.2, along: 0.55, bounce: 0.2, bounces: 1, life: 0.3 + unit(sparks) * 0.25,
+		});
+		if (sparks.waterDue % 3 < 1) add(sparks, { x: run.x + Math.sign(way) * 0.35, y: -0.2, z: 0.12, vx: way * 0.8, vy: -0.5, vz: 0.7, color: MIST, kind: PUFF, size: 0.12, grow: 0.9, drag: 3, life: 0.34, power: 0.32 });
+	}
+}
+
 export function stepSparks(sparks, dt, ride) {
 	for (const bit of sparks.bits) {
+		if (bit.wait > 0) {
+			bit.wait -= dt;
+			if (bit.wait <= 0) {
+				bit.wait = 0;
+				bit.power = bit.holdPower ?? bit.power;
+				bit.size = bit.holdSize ?? bit.size;
+				if (bit.anchor) {
+					bit.x = bit.anchor.x + (bit.ox ?? 0);
+					bit.y = (bit.oy ?? 0.15);
+				}
+			}
+			continue;
+		}
 		bit.age += dt;
-		if (bit.edge) {
-			const e = bit.edge;
-			const radius = 0.6 + e.reach * (1 - (1 - Math.min(1, bit.age / bit.life)) ** 3);
-			bit.x = e.x + e.a * radius;
-			bit.y = 0.55 + e.b * radius - bit.age * 2;
-			bit.vx = e.dx * radius;
-			bit.vy = e.dy * radius;
+		if (bit.blast) {
+			bit.vz = Math.min(1, bit.age / bit.life);
+			bit.y -= ride * (bit.follow ?? 0.25);
+			continue;
+		}
+		if (bit.pull) {
+			// Inward gather for ignition motes and gravel: pulled smoothly into the pup's core before fading.
+			const k = Math.min(1, dt * bit.pull.strength);
+			const dx = bit.pull.x - bit.x;
+			const dy = bit.pull.y - bit.y;
+			const dz = bit.pull.z - bit.z;
+			bit.vx = dx * bit.pull.strength;
+			bit.vy = dy * bit.pull.strength;
+			bit.vz = dz * bit.pull.strength;
+			bit.x += dx * k;
+			bit.y += dy * k;
+			bit.z += dz * k;
+			continue;
+		}
+		if (bit.bounce) {
+			tumble(bit, dt, ride);
 			continue;
 		}
 		const slow = Math.exp(-bit.drag * dt);
 		bit.vx *= slow;
 		bit.vy *= slow;
 		bit.vz = bit.vz * slow - bit.gravity * dt;
+		if (bit.swirl) bit.vx += Math.sin(bit.age * 9 + bit.swirl) * bit.swirl * dt;
 		bit.x += bit.vx * dt;
 		// The pieces of a stall fly along with him for a moment, or they would be gone before anyone saw them.
 		bit.y += bit.vy * dt - ride * (bit.curb ? 0.5 : 0.55);

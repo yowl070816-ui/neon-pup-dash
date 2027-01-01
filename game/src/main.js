@@ -1,15 +1,15 @@
 // Neon Pup Dash: title -> 60-second run -> game over -> restart. Joins the parts:
 // dodgeThrowSmash.js has the rules, stage.js draws the 3D street, titleHudGameOver.js the words and numbers over it.
-import { AIM, LANE_WIDTH, MAX_COMBO, THROW_SECONDS, bars, besideLamp, hash, nearestLane, nextToSmash, scoreOf, shopAt, startRun, steer, stepRun } from './dodgeThrowSmash.js';
+import { AIM, LANE_WIDTH, MAX_COMBO, THROW_SECONDS, bars, besideLamp, dangerAhead, hash, nearestLane, nextToSmash, scoreOf, shopAt, startRun, steer, stepRun } from './dodgeThrowSmash.js';
 import { RUN_SECONDS, difficultyAt } from './risingDifficulty.js';
-import { SCORE_SETTLED, drawBanner, drawDanger, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen, quietWords } from './titleHudGameOver.js';
+import { SCORE_SETTLED, drawBanner, drawDanger, drawFeed, drawGameOverScreen, drawGameplayHud, drawLoadingScreen, drawSoundHint, drawTitleScreen, quietWords } from './titleHudGameOver.js';
 import { createStage } from './stage.js';
 import { listenForMoves } from './input.js';
 import { createCamera } from './camera.js';
-import { KERB, STALLS, flightAt } from './street.js';
+import { KERB, LURKER, POWER_COLORS, STALLS, THRONE, flightAt } from './street.js';
 import { boardColor, boardReacts, lightBoard } from './board.js';
-import { drawComet, igniteTurbo, smashHazard } from './turbo.js';
-import { AIM_FRAME, STREAK, add, addThrowArc, burst, celebrateStall, createSparks, drawWords, liftOff, looseBoxes, say, spill, stepSparks, strikeGround } from './sparks.js';
+import { breakShield, drawComet, drawMagnet, drawShield, flameEmbers, igniteTurbo, smashHazard } from './turbo.js';
+import { AIM_FRAME, STREAK, add, addThrowArc, burst, celebrateStall, createSparks, drawWords, liftOff, looseBoxes, say, spill, spray, stepSparks, strikeGround } from './sparks.js';
 import { loadLetters } from './neonText.js';
 import { createSound } from './sound.js';
 import { BOARD, DANGER, DOOR, RUSH, SNACK, linear, lookOf, scaled } from './palette.js';
@@ -22,10 +22,11 @@ const COUNTDOWN = 1.1;
 const GATE_AHEAD = [4, 4, 4, 4, 2.6];
 const FINISH = 5;
 const HOVER = 0.36;
+const POWER_WORDS = { magnet: ['MAGNET', 'SNACKS FLY TO YOU', '#ff9be8'], shield: ['SHIELD', 'TAKES ONE HIT', '#b8f4ff'], double: ['DOUBLE', 'ALL POINTS x2', '#ffd84a'] };
 const SIZES = [1, 0.8, 0.62, 0.48, 0.36];
 const [GOLD, MINT, RED, BLUE, PALE] = ['#ffd84a', '#5dffb0', '#ff4d6a', '#6ab8ff', '#ffb0bd'];
 
-const CALM = { scorePop: 0, comboPop: 0, shake: 0, flash: 0, boost: 0, lean: 0, fade: 1, turbo: 0 };
+const CALM = { scorePop: 0, comboPop: 0, shake: 0, flash: 0, boost: 0, lean: 0, focus: 0, fade: 1, turbo: 0, shield: 0, magnet: 0 };
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
@@ -38,15 +39,21 @@ const game = {
 	screen: 'loading', loaded: 0, clock: 0, run: null, view: null, sparks: createSparks(), hits: new Map(), gates: [],
 	countdown: 0, banner: null, endedFor: 0, result: null, best: Math.max(0, Number(recall('best')) || 0),
 	feel: { ...CALM },
-	chase: 0, distance: 120, pupX: 0, landed: false, dazed: false, fled: false, leftover: 0, freeze: 0, hidden: false, paused: false, toast: null, quality: 1, unfit: false, gaps: { count: 0, sum: 0, first: 0, slow: 0, smooth: 0, wait: 8, grew: false, settled: false },
+	passed: new WeakSet(), lastShopPass: -1,
+	chase: 0, distance: 120, pupX: 0, landed: false, dazed: false, fled: false, reigned: false, leftover: 0, freeze: 0, hidden: false, paused: false, splashes: [], toast: null, quality: 1, unfit: false, gaps: { count: 0, sum: 0, first: 0, slow: 0, smooth: 0, wait: 8, grew: false, settled: false },
 };
 let stage = null;
 
 function startGame(seed = Math.floor(Math.random() * 1e9)) {
 	game.fled = game.screen === 'title';
+	game.reigned = isProud();
 	game.run = startRun(seed, game.distance); // from where he is: no house may jump
 	game.sparks = createSparks();
 	game.hits = new Map();
+	game.splashes = [];
+	game.passed = new WeakSet();
+	game.lastShopPass = -1;
+	stage?.street.clearHits();
 	game.gates = [gateAt(game.distance + 24, 0)];
 	game.screen = 'playing';
 	game.countdown = COUNTDOWN;
@@ -107,7 +114,7 @@ function update(dt) {
 	const { feel, run } = game;
 	for (const name of ['scorePop', 'comboPop', 'shake', 'flash']) feel[name] = Math.max(0, feel[name] - dt * 3.2);
 	feel.boost *= Math.exp(-dt * 2.6);
-	feel.turbo += ((game.screen === 'playing' && run.turbo > 0 ? 1 : 0) - feel.turbo) * Math.min(1, dt * 9);
+	for (const power of ['turbo', 'shield', 'magnet']) feel[power] += ((game.screen === 'playing' && run[power] > 0 ? 1 : 0) - feel[power]) * Math.min(1, dt * 9);
 	feel.fade = Math.min(1, feel.fade + dt / 0.9);
 	game.landed = false;
 	if (game.toast && (game.toast.left -= dt) <= 0) game.toast = null;
@@ -148,11 +155,20 @@ function update(dt) {
 				raiseGates(run, was);
 				if (GATES_AT.some((at) => was < at - 1.2 && run.time >= at - 1.2)) sound.play('rise');
 				if (run.level.sprint && Math.floor(run.time) !== Math.floor(was)) sound.play('tick');
-				knockAway(run);
-				react(run);
+				react(run, knockAway(run));
 			}
+			stage?.street.stepHits(game.hits, run, dt, game.splashes, (mass, impact, pan, wall) => sound.play('bounce', { mass, impact, pan, wall }));
+			checkPassBys(run);
 			const target = Math.max(-1, Math.min(1, (run.lane * LANE_WIDTH - run.x) / 1.4));
 			feel.lean += (target - feel.lean) * Math.min(1, dt * 16);
+	// DODGE!: for that moment the street steps back, and there is him and what comes at him.
+	const focus = dangerAhead(run)?.now ? 1 : 0;
+	feel.focus += (focus - feel.focus) * Math.min(1, dt * (focus ? 18 : 5));
+		}
+		if (dt > 0) {
+			const sideways = (run.x - game.pupX) / dt;
+			spray(game.sparks, run, dt, sideways, calm);
+			if (run.turbo > 0) flameEmbers(game.sparks, run, dt, feel.turbo, sideways, calm);
 		}
 		game.pupX = run.x;
 	}
@@ -162,19 +178,22 @@ function update(dt) {
 /** Where he is among the houses. Hazards, windows and boxes count from the start of the run instead. */
 const distanceNow = () => (game.screen === 'playing' ? game.run.start + game.run.distance : game.distance);
 
-function react(run) {
+function react(run, smashed) {
 	const { feel, sparks } = game;
 	const chest = [run.x, 0.2, run.y + 1.4];
 	const over = [run.x, 0, run.y + 2.5];
 	for (const event of run.events) {
-		sound.play(event.type, event);
+		sound.play(event.type, event.type === 'smash' ? { ...event, ...smashed.shift() } : event);
 		stage?.move.react(event);
 		feel.boost = Math.max(feel.boost, boardReacts(sparks, event, run, game.clock));
 		if (event.type === 'catch') {
 			const color = event.rush ? RUSH : SNACK;
-			burst(sparks, [run.x, 1.2, run.y + 1], event.rush ? 24 : 9, color, event.rush ? 5.2 : 3.1, { ahead: 6 });
+			burst(sparks, [run.x, 1.2, run.y + 1], event.rush ? 24 : event.sky ? 6 : 9, color, event.rush ? 5.2 : 3.1, { ahead: 6 });
+			if (event.full) {
+				say(sparks, over, `ALL STARS! +${event.points}`, GOLD, 44, 0.9);
+				burst(sparks, [run.x, 1.2, run.y + 1], 36, SNACK, 6, { ahead: 6 });
+			}
 			if (event.rush) say(sparks, over, `RUSH! +${event.points}`, BLUE, 40);
-			else if (event.spare > 0) say(sparks, over, `FULL BAG +${event.points}`, GOLD, 17, 0.4);
 			feel.scorePop = event.rush ? 1 : 0.6;
 		} else if (event.type === 'deliver') {
 			const at = [event.side * KERB, event.at - run.distance, 1.72];
@@ -205,14 +224,31 @@ function react(run) {
 			spill(sparks, stage?.move.bag.slot(4) ?? chest, event.boxes);
 			say(sparks, over, event.boxes ? 'SPILLED!' : 'OUCH!', RED, 46, 0.95);
 			feel.shake = feel.flash = 1;
+			camera.hit(run.x > 0 ? 1.6 : -1.6);
 			game.freeze = calm ? 0 : 0.07;
 		} else if (event.type === 'turbo') {
-			igniteTurbo(sparks, run);
+			igniteTurbo(sparks, run, calm);
+			camera.hit(0, 1);
 			game.banner = { text: 'TURBO!', color: BLUE, age: 0, life: 1 };
 			feel.boost = 1;
 			sparks.words = sparks.words.filter(({ kind }) => kind === 'DIVE'); // that one has only just been earned
+		} else if (event.type === 'power') {
+			burst(sparks, [run.x, 1, run.y + 1], 22, POWER_COLORS[event.power], 4.6, { ahead: 6 });
+			// The first two of each kind say what it is for.
+			const [name, use, color] = POWER_WORDS[event.power];
+			const met = Number(recall('met ' + event.power)) || 0;
+			const known = met > 1;
+			say(sparks, over, known ? `${name}!` : `${name}! ${use}`, color, known ? 40 : 34, known ? 0.8 : 1.6);
+			if (!known) keep('met ' + event.power, String(met + 1));
+			feel.boost = Math.max(feel.boost, 0.6);
+		} else if (event.type === 'shielded') {
+			breakShield(sparks, run);
+			say(sparks, over, 'SHIELDED!', '#b8f4ff', 44, 0.8);
+			feel.shake = Math.max(feel.shake, 0.55);
+			game.freeze = calm ? 0 : 0.05;
 		} else if (event.type === 'smash') {
-			smashHazard(sparks, run, event);
+			smashHazard(sparks, run, event, calm);
+			camera.hit(run.x > 0 ? -1 : 1, 0.35);
 			feel.shake = Math.max(feel.shake, 0.6);
 			feel.scorePop = 1;
 			game.freeze = calm ? 0 : 0.035;
@@ -228,14 +264,18 @@ function react(run) {
 			say(sparks, over, `${event.many > 2 ? 'TRIPLE' : 'DOUBLE'} MOVE! +${event.points}`, GOLD, event.many > 2 ? 44 : 38, 0.8);
 			burst(sparks, [run.x, 0.4, 1.2], 14 * event.many, SNACK, 5, { ahead: 6 });
 			feel.scorePop = 1;
-		} else if (event.type === 'land') game.landed = true;
-		else if (event.type === 'lift') {
+		} else if (event.type === 'land') {
+			game.landed = true;
+			game.splashes.push({ x: run.x, y: 0, strength: 0.7 });
+			spray(sparks, run, 0, 0, calm);
+		} else if (event.type === 'lift') {
 			game.dazed = false;
 			liftOff(sparks, run);
 			game.banner = { text: 'OWL LIFT!', color: MINT, age: 0, life: 0.8 };
 			sparks.words = [];
 		} else if (event.type === 'strike') {
 			strikeGround(sparks, run, event.many);
+			game.splashes.push({ x: run.x, y: 0.3, strength: 1.6 });
 			feel.shake = 1;
 			game.freeze = calm ? 0 : 0.06;
 		}
@@ -252,8 +292,51 @@ function react(run) {
 }
 
 function knockAway(run) {
+	const smashed = [];
 	for (const thing of run.things) {
-		if (thing.smashed && !game.hits.has(thing)) game.hits.set(thing, { time: game.clock, ahead: thing.at - run.distance, side: thing.lane > 0 || (thing.lane === 0 && run.x < 0) ? 1 : -1 });
+		if (thing.smashed && !game.hits.has(thing)) {
+			const side = thing.lane > 0 || (thing.lane === 0 && run.x < 0) ? 1 : -1;
+			game.hits.set(thing, {
+				time: game.clock,
+				ahead: thing.at - run.distance,
+				worldY: thing.at,
+				side,
+				pupX: run.x,
+				pupSpeed: run.speed,
+				dive: Boolean(run.diving || run.aloft),
+			});
+			smashed.push({ kind: thing.kind, side });
+		}
+	}
+	return smashed;
+}
+
+/** Spatial Doppler pass-bys as hazards, owl stalls, and neon shopfronts rush past Wonton. */
+function checkPassBys(run) {
+	if (run.over) return;
+	for (const thing of run.things) {
+		if (game.passed.has(thing) || thing.smashed) continue;
+		const ahead = thing.at - run.distance;
+		if (thing.kind === 'window') {
+			if (ahead <= 1.2 && ahead >= -0.6) {
+				game.passed.add(thing);
+				sound.passBy('owl', thing.side, run.speed);
+			}
+			continue;
+		}
+		if (thing.length !== undefined && !thing.wide && ahead <= 1.6 && ahead >= -0.8) {
+			game.passed.add(thing);
+			const dx = thing.lane * LANE_WIDTH - run.x;
+			const side = Math.abs(dx) < 0.2 ? (thing.lane >= 0 ? 1 : -1) : Math.sign(dx);
+			sound.passBy(thing.kind === 'truck' || thing.kind === 'cart' ? 'heavy' : 'hazard', side, run.speed);
+		}
+	}
+	if (!run.aloft) {
+		const shopBand = Math.floor((run.start + run.distance) / 22);
+		if (shopBand !== game.lastShopPass) {
+			game.lastShopPass = shopBand;
+			sound.passBy('shop', shopBand & 1 ? 1 : -1, run.speed);
+		}
 	}
 }
 
@@ -270,17 +353,18 @@ function render(dt) {
 	const distance = distanceNow();
 	const pace = paceNow() + feel.turbo * 0.45;
 	const bend = calm ? [0, 0] : [Math.sin(distance * 0.0062) * 0.00115 * game.chase, -0.00042 + Math.sin(distance * 0.0041 + 1) * 0.00022];
-	const height = playing ? run.y : 0;
+	const proud = isProud();
+	const throne = proud || (playing && game.reigned) ? 1 - smooth(game.chase) : 0;
+	const height = (playing ? run.y : 0) + THRONE.high * throne;
 	const spin = Math.PI * (1 - smooth(game.chase));
 	const lift = HOVER + (1 - game.chase) * 0.08 + height + Math.sin(clock * 3) * 0.018;
 	const turn = turnTimes(turnAbout([0, 0, 1], spin + -0.2 * (1 - game.chase) - feel.lean * 0.16), turnAbout([0, 1, 0], feel.lean * 0.17 + (1 - game.chase) * 0.12));
 	const eye = camera.step(dt, {
-		pupX: game.pupX, pupZ: height, lean: feel.lean, pace, chase: game.chase, shake: feel.shake, time: clock, aspect: canvas.width / canvas.height, calm, landed: game.landed, screen, aloft: playing && run.aloft && !run.diving, diving: playing && run.diving,
+		pupX: game.pupX, pupZ: height, lean: feel.lean, pace, chase: game.chase, shake: feel.shake, time: clock, aspect: canvas.width / canvas.height, calm, landed: game.landed, screen, proud, aloft: playing && run.aloft && !run.diving, diving: playing && run.diving,
 	});
 	const light = level.index + (level.sprint && playing ? 1 : 0);
 	const look = lookOf(light, feel.fade);
 	const over = screen === 'gameOver';
-	const proud = over && game.result.score >= 35000;
 	const pup = {
 		x: game.pupX, z: lift, turn, speed: riding ? run.speed : screen === 'title' ? 14 : 2.5, pace, hot: riding && run.combo >= MAX_COMBO, clear: riding && roadIsClear(run),
 		loop: over ? (proud ? 'cheer' : 'sorry') : playing ? 'ride' : 'title',
@@ -289,22 +373,24 @@ function render(dt) {
 	stage.move.step(dt, pup);
 	const fleeing = screen === 'title' || (playing && game.fled && game.chase < 1);
 	fillSprites(look, pace, distance, playing, fleeing);
-	// In its last second the light pulses slowly (<= 2.5 Hz).
-	if (feel.turbo > 0.02) drawComet(stage.sprites, game.pupX, height, feel.turbo * (run.turbo < 1 && Math.sin(clock * 15) > 0 ? 0.35 : 1), clock);
+	const flame = drawComet(stage.sprites, game.pupX, height, feel.turbo, clock, { left: playing ? run.turbo : 0, calm });
+	if (feel.shield > 0.02) drawShield(stage.sprites, game.pupX, height, feel.shield, clock);
+	if (feel.magnet > 0.02) drawMagnet(stage.sprites, game.pupX, height, feel.magnet, clock);
 	lightBoard(game.sparks, stage.sprites, stage.move.board, { run, riding, pace, lean: feel.lean, boost: feel.boost, time: clock, dt, calm });
 	const [fx, fy] = camera.project([0, 70, 1.4], bend);
 	stage.draw({
+		splashes: game.splashes, far: playing ? 0 : over ? 7 : 13,
 		view: eye, bend, run, time: clock, dt, distance, index: light, fade: feel.fade, sprint: playing && level.sprint ? feel.fade : 0, playing,
-		width: canvas.width, height: canvas.height, quality: game.quality, hits: game.hits, gates: screen === 'title' ? [] : game.gates,
+		width: canvas.width, height: canvas.height, quality: game.quality, hits: game.hits, gates: screen === 'title' || (over && game.chase < 0.5) ? [] : game.gates,
 			finishAt: game.gates.find(({ name }) => name === FINISH)?.at,
 		crew: playing ? { crew: run.crew, at: [game.pupX, 0, lift], aloft: run.aloft, diving: run.diving, lift: run.lift } : null,
-		pup, boardColor: boardColor(riding ? run : null, clock), turbo: feel.turbo,
+		lit: smooth(game.chase), pup, boardColor: boardColor(riding ? run : null, clock), turbo: feel.turbo, flame,
 		// Red shock rim when hit; then a gentle cool pulse (~2.2 Hz) while he gets over a crash.
 		pupFlash: !playing ? 0 : run.stun > 0.22 ? Math.min(0.62, (run.stun - 0.22) * 1.9) : run.safe > 0 && game.dazed ? -0.36 * (0.5 + 0.5 * Math.sin(clock * 14)) : 0,
 		wind: [0, -0.25 - pace * 0.9, 0], shells: Math.round((game.chase < 0.5 ? 22 : 12) * (game.quality < 0.7 ? 0.5 : 1)),
-		boxes: playing ? run.boxes : over && !proud ? 0 : 5, looseBoxes: over ? partyBoxes(proud) : screen === 'title' ? [thrownBox()] : looseBoxes(game.sparks), chaser: fleeing ? [smooth(game.chase), calm] : null, guests: over ? [game.endedFor, proud, view.wide] : null,
-		keyLight: 1.3 - game.chase * 0.2, moon: game.chase > 0.5 ? [0.0, 1, 0.155] : [0.155, 1, 0.255], moonSize: game.chase > 0.5 ? 0.15 : 0.2, rain: !calm,
-		hand, focus: [fx, 1 - fy], rush: calm ? 0 : pace, bright: playing ? 0.95 : 1.06, dusk: (over ? 0.64 : 0.55) * (1 - smooth(game.chase)) + 0.24 * smooth(game.chase),
+		boxes: playing ? run.boxes : over && !proud ? 0 : 5, looseBoxes: over ? partyBoxes(proud) : fleeing ? [shown()] : looseBoxes(game.sparks), throne, chaser: fleeing ? [smooth(game.chase), calm, view.wide] : null, guests: over ? [game.endedFor, proud, view.wide] : null,
+		keyLight: 1.25 - game.chase * 0.15 + (over ? 0.15 : 0), moon: game.chase > 0.5 ? [0.0, 1, 0.155] : [0.155, 1, 0.255], moonSize: game.chase > 0.5 ? 0.15 : 0.2, rain: !calm,
+		hand, focus: [fx, 1 - fy], rush: calm ? 0 : pace, bright: playing ? 0.95 : 1.06, backdrop: [...(view.wide ? [0.78, 0.60] : [0.5, over ? 0.4 : 0.62]), fleeing || over ? 1 - smooth(game.chase) : 0, 0], dusk: (over ? 0.64 : 0.34) * (1 - smooth(game.chase)) + (0.04 + 0.16 * feel.focus) * smooth(game.chase),
 		flash: scaled(over ? [1, 0.9, 1] : [1, 0.16, 0.26], feel.flash * 0.15),
 	});
 
@@ -312,18 +398,21 @@ function render(dt) {
 	ctx.clearRect(0, 0, view.w, view.h);
 	if (screen === 'title') drawTitleScreen(ctx, view, clock, game.best);
 	else if (playing) {
-		drawWords(ctx, game.sparks, (at) => {
+		const feeds = !dangerAhead(run)?.now && drawFeed(ctx, view, run);
+		if (!feeds) drawWords(ctx, game.sparks, (at) => {
 			const [x, y] = camera.project(view.wide ? [game.pupX + 2.5, 0, at[2] - 1.75] : [game.pupX, -2, at[2] - 2.9], bend);
-			// On a wide screen at the edge he is farther from, clear of him and his lane.
-			const across = view.wide ? (game.pupX > 1.2 ? 0 : view.w) : x * view.w;
+			// On a wide screen at the edge he is farther from, or will be: a word that changes sides is not read.
+			const across = view.wide ? (run.lane > 0 ? 0 : view.w) : x * view.w;
 			return [across, Math.max(view.wide ? 330 : 150, Math.min(view.h - 210, y * view.h))];
-		}, view.wide ? 1 : 0.68, view.w, quietWords(run, view.wide));
+		}, view.wide ? 0.88 : 0.68, view.w, quietWords(run, view.wide));
 		const warned = drawDanger(ctx, view, run, (at) => camera.project(at, bend).map((v, i) => v * [view.w, view.h][i]), !!game.banner);
 		if (game.banner && !warned) drawBanner(ctx, view, game.banner);
 		drawGameplayHud(ctx, view, run, feel, warned || !!game.banner);
 	} else drawGameOverScreen(ctx, view, run, game.result, game.endedFor, clock);
-	if (screen !== 'playing' || game.toast) drawSoundHint(ctx, view, sound.isMuted(), game.toast);
+	if (over || game.toast) drawSoundHint(ctx, view, sound.isMuted(), game.toast);
 }
+
+const isProud = () => game.screen === 'gameOver' && game.result.score >= 40000;
 
 const paceNow = () => (game.screen === 'playing' && game.countdown <= 0 ? Math.max(0, Math.min(1, (game.run.speed - 21) / 26)) : 0);
 
@@ -341,7 +430,8 @@ function fillSprites(look, pace, distance, playing, fleeing) {
 	for (const bit of game.sparks.bits) {
 		const left = 1 - bit.age / bit.life;
 		// An owl is fed when its stall is almost beside him: its pieces may pass him, but are gone before they reach the camera.
-		const near = bit.curb ? Math.max(0, Math.min(1, (bit.y + 2) / 1.6)) : 1;
+		// So are all others: a blurred spark right before it looks like a snack.
+		const near = playing ? Math.max(0, Math.min(1, bit.curb ? (bit.y + 2) / 1.6 : (bit.y + 1.9) / 1.3)) : 1;
 		if (near <= 0.01) continue;
 		if (bit.kind === AIM_FRAME) {
 			sprites.loose([bit.x, bit.y, bit.z, bit.size], [bit.turn, 1.07, 0, AIM_FRAME], bit.color, bit.power * left * near);
@@ -354,9 +444,9 @@ function fillSprites(look, pace, distance, playing, fleeing) {
 		if (thing.kind === 'window' && !thing.done) aimAt(sprites, thing, y);
 		if (thing.kind === 'truck' && !thing.done && y > 3 && y < 38) snort(sprites, thing, y);
 		if (thing.length !== undefined && !thing.wide && !thing.done && y > 4 && y < 60) paintSign(sprites, thing, y - 3.4);
-		if (!thing.rush || thing.taken) continue;
+		if (!(thing.rush || (thing.power && !thing.sky)) || thing.taken) continue;
 		const strong = Math.min(1, Math.max(0, (y - 1) / 14)) * (0.8 + 0.2 * Math.sin(game.clock * 9));
-		sprites.loose([thing.lane * LANE_WIDTH, y, 0.2, 0.3], [0, 0, 7, STREAK], RUSH, strong * 2.6);
+		sprites.loose([thing.lane * LANE_WIDTH, y, 0.2, 0.3], [0, 0, 7, STREAK], POWER_COLORS[thing.power] ?? RUSH, strong * 2.6);
 		sprites.loose([thing.lane * LANE_WIDTH, y, 0.2, 0.08], [0, 0, 7, STREAK], [0.7, 0.9, 1], strong * 1.6);
 	}
 	const prey = playing && nextToSmash(game.run);
@@ -376,8 +466,8 @@ function fillSprites(look, pace, distance, playing, fleeing) {
 			const [a, b] = [points[i - 1], points[i]];
 			const share = i / (points.length - 1);
 			const reach = [b[0] - a[0], b[1] - a[1], b[2] - a[2], STREAK];
-			sprites.loose([...a, 0.035 + share * 0.17], reach, DOOR, (0.8 + share * 2.6) * fade * boost);
-			sprites.loose([...a, 0.016 + share * 0.075], reach, [1, 1, 1], (1.0 + share * 3.4) * fade * boost);
+			sprites.loose([...a, 0.05 + share * 0.26], reach, DOOR, (0.8 + share * 2.6) * fade * boost);
+			sprites.loose([...a, 0.022 + share * 0.11], reach, [1, 1, 1], (1.0 + share * 3.4) * fade * boost);
 		}
 	};
 	for (const flight of playing ? game.run.flights : []) {
@@ -402,16 +492,9 @@ function fillSprites(look, pace, distance, playing, fleeing) {
 	}
 	if (fleeing) {
 		drawFlight(sprites);
-		drawSweat(sprites);
-		const thrown = thrownBox().at;
-		for (let i = 0; i < 9; i++) {
-			const point = (t) => stage.move.hand(-1).map((v, k) => v + (thrown[k] + (k > 1 ? 0.3 : 0) - v) * t + (k > 1 ? 0.5 * t * (1 - t) : 0));
-			const [a, b] = [point(i / 9), point((i + 1) / 9)];
-			sprites.loose([...b, 0.02 + i * 0.008], [...a.map((v, k) => v - b[k]), STREAK], SNACK, (0.4 + i * 0.16) * (1 - Math.min(1, game.chase * 4)));
-		}
 	} else if (!playing) {
 		drawArrival(sprites);
-		if (game.screen === 'gameOver' && game.result.score < 35000) drawDizzyStars(sprites);
+		if (game.screen === 'gameOver' && game.result.score < 40000) drawDizzyStars(sprites);
 	}
 	const slant = playing ? game.run.speed * 0.012 : 0.02;
 	drawStreetAir(sprites, look, distance);
@@ -541,7 +624,7 @@ function drawStreetAir(sprites, look, distance) {
 /** The end of a shift: it rains snacks, or they lie all over the road, and one sits upside down on his dizzy head. */
 const partyBoxes = (proud) => {
 	// Left and right of him, never behind his legs.
-	const boxes = Array.from({ length: 26 }, (_, i) => {
+	const boxes = Array.from({ length: proud ? 9 : 26 }, (_, i) => {
 		const [side, y] = [hash(i, 31) * 2 - 1, 1.5 + hash(i, 32) * 4.4];
 		return {
 			at: [y * 0.157 + Math.sign(side) * (0.62 + y * 0.16) + side * 2.9, y, proud ? wrap(hash(i, 33) * 5 - game.clock * 0.9, 5) : 0.12], size: 0.46, heat: 1.3,
@@ -561,34 +644,19 @@ const partyBoxes = (proud) => {
 	}
 	return boxes;
 };
-/** Business goes on: one box is on its way to the owl. */
-const thrownBox = () => ({
-	at: [0.96 + Math.sin(game.clock * 1.3) * 0.05, 0.1, 1.60 + Math.sin(game.clock * 2.1) * 0.09], size: 0.48, heat: 1.4,
-	turn: turnTimes(turnAbout([0, 0, 1], 0.5 + Math.sin(game.clock) * 0.4), turnAbout([1, 0, 0], 0.5 + Math.sin(game.clock * 1.7) * 0.35)),
-});
+/** The snack he is about to lose on the title. */
+const shown = () => {
+	const k = 1 - smooth(game.chase), bob = Math.sin(game.clock * 2.1);
+	return { at: [...stage.move.hand(-1)], size: 0.58 * k, heat: 1.5, turn: turnTimes(turnAbout([0, 1, 0], -0.5 + bob * 0.07), turnAbout([0, 0, 1], 0.5 + Math.sin(game.clock * 1.3) * 0.12)) };
+};
 
-/** The chase on the title: light torn past them both, and sparks off the road under the truck. */
+/** The chase on the title: sparks off the road under the truck. */
 function drawFlight(sprites) {
-	const on = 1 - smooth(game.chase);
-	for (let i = 0; i < 60; i++) {
-		const side = i & 1 ? 1 : -1;
-		const y = 40 - wrap(hash(i, 41) * 44 + game.clock * (16 + hash(i, 42) * 12), 44);
-		sprites.loose([side * (1.9 + hash(i, 43) * 2.6), y, 0.15 + hash(i, 44) * 3.6, 0.012], [0, 1.6 + hash(i, 45) * 2, 0, STREAK], i % 3 ? [1, 0.45, 0.6] : BOARD, 1.5 * on);
-	}
+	const on = 1 - smooth(game.chase), { at: [x, y] } = game.view.wide ? LURKER.wide : LURKER.tall;
 	for (let i = 0; i < 26; i++) {
 		const side = i & 1 ? 1 : -1;
 		const t = wrap(game.clock * (1.5 + hash(i, 51)) + hash(i, 52), 1);
-		sprites.loose([0.42 + side * (1 + t * (0.5 + hash(i, 53))), 3.4 - t * 1.6, 0.1 + t * (1 - t) * (1.2 + hash(i, 54) * 2.4), 0.022], [side * 0.12, -0.2, 0.15 * (1 - 2 * t), STREAK], [1, 0.7, 0.35], 7 * (1 - t) * on);
-	}
-}
-
-/** Cold sweat, flying off his head. */
-function drawSweat(sprites) {
-	const on = 1 - Math.min(1, game.chase * 4);
-	for (let i = 0; i < 8; i++) {
-		const t = wrap(game.clock * 1.3 + hash(i, 61), 1);
-		const way = (i & 1 ? 1 : -1) * (0.55 + hash(i, 62) * 0.5);
-		sprites.loose([way * (0.55 + t * 0.55), -0.25, 1.95 + t * (0.9 - t) + hash(i, 63) * 0.25, 0.034 * (1 - t * 0.5)], [way * 0.10, 0, 0.11 * (0.9 - 2 * t), STREAK], [0.45, 0.85, 1], 2.6 * Math.min(1, (1 - t) * 3) * on);
+		sprites.loose([x + side * (0.8 + t * (0.5 + hash(i, 53))), y + 0.3 - t, 0.1 + t * (1 - t) * (1.2 + hash(i, 54) * 2.4), 0.022], [side * 0.12, -0.2, 0.15 * (1 - 2 * t), STREAK], [1, 0.7, 0.35], 7 * (1 - t) * on);
 	}
 }
 
@@ -672,7 +740,8 @@ function aimAt(sprites, { side }, y) {
 			sprites.loose([...at, base + paced * 1.25], [angle, ratio, 0, AIM_FRAME], [0.78, 1, 0.92], fade * (2.4 + beatPulse * 1.4));
 		}
 	}
-	if (late > -0.075) sprites.loose([side * LANE_WIDTH, late * run.speed, 0.03, 0.95], [0, 0, 0, side < 0 ? 7 : 8], DOOR, fade * 3.4);
+	// One direction at a time: while DODGE! shows its arrow, the owl's step back. Her lit window and its frame stay.
+	if (late > -0.075) sprites.loose([side * LANE_WIDTH, late * run.speed, 0.03, 0.95], [0, 0, 0, side < 0 ? 7 : 8], DOOR, fade * 3.4 * (1 - game.feel.focus));
 }
 
 /** What the screen really shows, in its own pixels. A picture even one pixel off would be blurred all over. */
@@ -692,14 +761,22 @@ function fitPage() {
 	}
 	const wide = hud.width >= hud.height * 0.95;
 	const unit = wide ? hud.height / 800 : hud.width / 520;
-	game.view = { wide, scale: unit, w: hud.width / unit, h: hud.height / unit };
+	const cs = getComputedStyle(document.documentElement);
+	const cssToUnit = (sharp * scale) / unit;
+	const inset = (v) => (parseFloat(cs.getPropertyValue(v)) || 0) * cssToUnit;
+	const safe = { top: inset('--sat'), bottom: inset('--sab'), left: inset('--sal'), right: inset('--sar') };
+	game.view = { wide, phone, scale: unit, w: hud.width / unit, h: hud.height / unit, safe };
 }
 
 function advance(dt) {
 	if (game.unfit) fitPage();
 	update(dt);
 	const music = game.screen === 'playing' ? (game.run.level.sprint ? 4 : game.run.level.index) : 0;
-	sound.tickMusic(game.screen === 'playing', music, paceNow(), game.feel.lean, game.run?.turbo > 0);
+	sound.tickMusic(game.screen === 'playing', music, paceNow(), game.feel.lean, game.run?.turbo > 0, {
+		height: game.screen === 'playing' ? game.run.y : 0,
+		aloft: Boolean(game.screen === 'playing' && game.run.aloft),
+		calm,
+	});
 	render(dt);
 }
 
@@ -710,13 +787,29 @@ function advance(dt) {
  */
 function keepPace(gap) {
 	const { gaps } = game;
-	if (game.screen === 'loading' || gap > 400 || gaps.settled) return;
+	if (game.screen === 'loading' || gaps.settled) return;
+	const at = SIZES.indexOf(game.quality);
+	// Three such frames on end are a machine that chokes, one is only a stall.
+	gaps.choked = gap > 250 ? (gaps.choked ?? 0) + 1 : 0;
+	if (gaps.choked) {
+		if (gaps.choked < 3) return;
+		gaps.choked = 0;
+		gaps.first ||= gap;
+		gaps.smooth = 0;
+		gaps.slow = 0;
+		gaps.sum = gaps.count = 0;
+		if (at < SIZES.length - 1) {
+			game.quality = SIZES[gap > 800 ? SIZES.length - 1 : Math.min(SIZES.length - 1, at + 2)];
+			gaps.wait = Math.min(960, gaps.wait * 2);
+			gaps.grew = false;
+		}
+		return;
+	}
 	gaps.sum += gap;
 	gaps.count += 1;
 	if (gaps.sum < 500 || gaps.count < 6) return;
 	const mean = gaps.sum / gaps.count;
 	gaps.sum = gaps.count = 0;
-	const at = SIZES.indexOf(game.quality);
 	if (mean < 21) {
 		gaps.slow = 0;
 		gaps.smooth += 1;
@@ -737,7 +830,7 @@ function keepPace(gap) {
 		game.quality = SIZES[Math.min(SIZES.length - 1, at + (mean > 34 ? 2 : 1))];
 		gaps.wait = Math.min(960, gaps.wait * 2);
 		gaps.grew = false;
-	} else if (mean > gaps.first * 0.88) {
+	} else if (mean > gaps.first * 0.88 && mean < 90) {
 		gaps.settled = true;
 		game.quality = 1;
 	}
@@ -748,6 +841,22 @@ function holdOn() {
 	game.banner = { text: 'READY?', color: '#37e6ff', age: 0, life: 1.1 };
 }
 
+let contextLost = false;
+/** The title and the receipt go on in a window that is seen but not used. */
+function pauseForSystem() {
+	if (game.screen !== 'playing' && !document.hidden) return;
+	game.paused = true;
+	sound.rest();
+}
+function resumeFromSystem() {
+	if (document.hidden || contextLost) return;
+	game.paused = false;
+	last = performance.now();
+	game.unfit = true;
+	if (game.screen !== 'title') sound.wake();
+	holdOn();
+}
+
 try {
 	new ResizeObserver(([{ devicePixelContentBoxSize: [box] }]) => {
 		pixels = [box.inlineSize, box.blockSize];
@@ -756,14 +865,18 @@ try {
 } catch {
 	window.addEventListener('resize', fitPage); // a browser that cannot tell
 }
+window.addEventListener('resize', () => (game.unfit = true));
+window.addEventListener('orientationchange', () => {
+	pixels = null;
+	game.unfit = true;
+});
+window.addEventListener('blur', pauseForSystem);
+window.addEventListener('pagehide', pauseForSystem);
+window.addEventListener('focus', resumeFromSystem);
 document.addEventListener('visibilitychange', () => {
 	game.hidden = document.hidden;
 	if (document.hidden) sound.rest();
-	else {
-		last = performance.now(); // what happened meanwhile is not made up for
-		if (game.screen !== 'title') sound.wake();
-		holdOn();
-	}
+	else resumeFromSystem();
 });
 
 fitPage();
@@ -784,19 +897,31 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-const build = () => createStage(canvas, (share) => (game.loaded = share)).then((made) => {
+const build = (pose = 'title') => createStage(canvas, (share) => (game.loaded = share)).then((made) => {
 	stage = made;
-	stage.move.settle('title');
+	stage.move.settle(pose);
 });
 
 canvas.addEventListener('webglcontextlost', (event) => {
 	event.preventDefault();
+	contextLost = true;
 	game.paused = true;
+	sound.rest();
 });
 canvas.addEventListener('webglcontextrestored', async () => {
-	await build();
-	game.paused = false;
-	holdOn();
+	try {
+		await build(game.screen === 'playing' ? 'ride' : 'title');
+		contextLost = false;
+		game.unfit = true;
+		game.paused = false;
+		last = performance.now();
+		if (game.screen !== 'title' && !document.hidden) sound.wake();
+		holdOn();
+		if (game.view) render(0);
+	} catch (error) {
+		document.getElementById('sorry').hidden = false;
+		document.getElementById('sorry').textContent = `Graphics could not recover: ${error.message}`;
+	}
 });
 
 const ready = Promise.all([build(), loadLetters()]).then(() => (game.screen = 'title')).catch((error) => {
@@ -808,6 +933,8 @@ const ready = Promise.all([build(), loadLetters()]).then(() => (game.screen = 't
 /** For tools/: the game, stepped by hand. */
 globalThis.neonPup = {
 	game, steer, startGame, advance, ready,
+	rigidBodies: () => stage?.street.rigidBodies() ?? [],
+	wrecks: () => stage?.street.wrecks(0),
 	stopClock() {
 		byHand = true;
 	},
